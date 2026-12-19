@@ -346,10 +346,10 @@ class _WindowDataCardPage extends StatelessWidget {
                           Text(description),
                           const SizedBox(height: 24),
                           Text(
-                            'Width: ${windowData.width.toStringAsFixed(0)}',
+                            'Width: ${windowData.width.toStringAsFixed(3)}',
                           ),
                           Text(
-                            'Height: ${windowData.height.toStringAsFixed(0)}',
+                            'Height: ${windowData.height.toStringAsFixed(3)}',
                           ),
                           const SizedBox(height: 16),
                           Text(

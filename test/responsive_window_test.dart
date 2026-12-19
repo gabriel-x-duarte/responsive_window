@@ -619,7 +619,7 @@ void main() {
 
   group('ResponsiveWindow', () {
     testWidgets(
-      'asserts when placed where height constraints are unbounded',
+      'reports a FlutterError when height is unbounded',
       (tester) async {
         await tester.pumpWidget(
           testDirectionality(
@@ -631,12 +631,19 @@ void main() {
           ),
         );
 
-        expect(tester.takeException(), isAssertionError);
+        expect(
+          tester.takeException(),
+          isA<FlutterError>().having(
+            (error) => error.toString(),
+            'message',
+            contains('requires bounded width and height constraints'),
+          ),
+        );
       },
     );
 
     testWidgets(
-      'asserts when placed where width constraints are unbounded',
+      'reports a FlutterError when width is unbounded',
       (tester) async {
         await tester.pumpWidget(
           testDirectionality(
@@ -649,7 +656,14 @@ void main() {
           ),
         );
 
-        expect(tester.takeException(), isAssertionError);
+        expect(
+          tester.takeException(),
+          isA<FlutterError>().having(
+            (error) => error.toString(),
+            'message',
+            contains('requires bounded width and height constraints'),
+          ),
+        );
       },
     );
 
@@ -2256,7 +2270,7 @@ void main() {
     );
 
     testWidgets(
-      'interpolation observes height changes but uses only horizontal metrics',
+      'interpolation ignores height changes and tracks width within a category',
       (tester) async {
         final key = GlobalKey<_WindowHarnessState>();
         final fluid = _DependencyCounter();
@@ -2271,9 +2285,127 @@ void main() {
         expect(fluid.value, 20.0);
         key.currentState!.update(height: 1000);
         await tester.pump();
+        expect(fluid.changes, 1);
+        expect(fluid.builds, 1);
+        expect(fluid.value, 20.0);
+
+        key.currentState!.update(width: 780);
+        await tester.pump();
         expect(fluid.changes, 2);
         expect(fluid.builds, 2);
-        expect(fluid.value, 20.0);
+        expect(fluid.value, 22.0);
+      },
+    );
+
+    testWidgets(
+      'interpolation combines with aspect and complete data dependencies',
+      (tester) async {
+        final key = GlobalKey<_WindowHarnessState>();
+        final combined = _DependencyCounter();
+        final complete = _DependencyCounter();
+
+        await _pumpHarness(
+          tester,
+          key: key,
+          width: 720,
+          height: 500,
+          child: Stack(
+            children: [
+              _DependencyProbe(
+                counter: combined,
+                read: (context) => (
+                  padding.interpolate(context),
+                  context.windowAspect,
+                ),
+              ),
+              _DependencyProbe(
+                counter: complete,
+                read: (context) => (
+                  context.windowData.height,
+                  padding.interpolate(context),
+                ),
+              ),
+            ],
+          ),
+        );
+
+        key.currentState!.update(height: 600);
+        await tester.pump();
+        expect(combined.builds, 1);
+        expect(complete.value, (600.0, 20.0));
+        expect(complete.builds, 2);
+
+        key.currentState!.update(height: 900);
+        await tester.pump();
+        expect(combined.value, (20.0, ResponsiveWindowAspect.portrait));
+        expect(combined.builds, 2);
+
+        key.currentState!.update(width: 780);
+        await tester.pump();
+        expect(combined.value, (22.0, ResponsiveWindowAspect.portrait));
+        expect(combined.builds, 3);
+        expect(complete.value, (900.0, 22.0));
+      },
+    );
+
+    testWidgets(
+      'a zero-sized scope is bounded and can grow from the compact value',
+      (tester) async {
+        final key = GlobalKey<_WindowHarnessState>();
+        final fluid = _DependencyCounter();
+        await _pumpHarness(
+          tester,
+          key: key,
+          width: 0,
+          height: 0,
+          child: _DependencyProbe(counter: fluid, read: padding.interpolate),
+        );
+        expect(fluid.value, 12.0);
+        key.currentState!.update(width: 300, height: 400);
+        await tester.pump();
+        expect(fluid.value, 14.0);
+      },
+    );
+
+    testWidgets(
+      'equal-sized scopes interpolate independently with their own breakpoints',
+      (tester) async {
+        final key = GlobalKey<_WindowHarnessState>();
+        final outer = _DependencyCounter();
+        final inner = _DependencyCounter();
+        await _pumpHarness(
+          tester,
+          key: key,
+          width: 700,
+          height: 500,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _DependencyProbe(counter: outer, read: padding.interpolate),
+              ResponsiveWindow(
+                child: _DependencyProbe(
+                  counter: inner,
+                  read: padding.interpolate,
+                ),
+              ),
+            ],
+          ),
+        );
+        expect(outer.value, closeTo(58 / 3, 1e-10));
+        expect(inner.value, outer.value);
+
+        key.currentState!.update(
+          breakpoints: const ResponsiveWindowBreakpoints(
+            compact: 640,
+            medium: 900,
+            expanded: 1280,
+            large: 1680,
+          ),
+        );
+        await tester.pump();
+        expect(outer.value, closeTo(232 / 13, 1e-10));
+        expect(inner.value, closeTo(58 / 3, 1e-10));
+        expect(inner.builds, 1);
       },
     );
 
@@ -3275,6 +3407,76 @@ void main() {
         expect(find.text('compact'), findsNothing);
       },
     );
+
+    for (final ignoreOutgoing in [false, true]) {
+      testWidgets(
+        ignoreOutgoing
+            ? 'a custom layout can block taps only on outgoing children'
+            : 'an uncovered outgoing control can receive taps during a fade',
+        (tester) async {
+          final key = GlobalKey<_WindowHarnessState>();
+          final taps = <String>[];
+
+          Widget control(String label, Alignment alignment) {
+            return Align(
+              alignment: alignment,
+              child: GestureDetector(
+                key: ValueKey<String>(label),
+                behavior: HitTestBehavior.opaque,
+                onTap: () => taps.add(label),
+                child: const SizedBox(width: 64, height: 64),
+              ),
+            );
+          }
+
+          Widget currentOnly(Widget? current, List<Widget> previous) {
+            return Stack(
+              alignment: Alignment.center,
+              children: [
+                for (final child in previous)
+                  IgnorePointer(key: child.key, child: child),
+                if (current != null)
+                  IgnorePointer(
+                    key: current.key,
+                    ignoring: false,
+                    child: current,
+                  ),
+              ],
+            );
+          }
+
+          await _pumpHarness(
+            tester,
+            key: key,
+            width: 500,
+            height: 300,
+            child: ResponsiveWindowBuilder.animated(
+              duration: const Duration(milliseconds: 400),
+              layoutBuilder: ignoreOutgoing
+                  ? currentOnly
+                  : AnimatedSwitcher.defaultLayoutBuilder,
+              compact: (context, data) => control('old', Alignment.centerLeft),
+              medium: (context, data) => control('new', Alignment.centerRight),
+            ),
+          );
+          key.currentState!.update(width: 700);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 100));
+
+          final outgoing = find.byKey(const ValueKey<String>('old'));
+          final incoming = find.byKey(const ValueKey<String>('new'));
+          expect(outgoing, findsOneWidget);
+          expect(incoming, findsOneWidget);
+          await tester.tapAt(tester.getCenter(outgoing));
+          await tester.tap(incoming);
+          expect(taps, [if (!ignoreOutgoing) 'old', 'new']);
+
+          await tester.pumpAndSettle();
+          expect(outgoing, findsNothing);
+          expect(incoming, findsOneWidget);
+        },
+      );
+    }
 
     testWidgets(
       'removing an animating layout leaves no active ticker or exception',

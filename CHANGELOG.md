@@ -1,9 +1,11 @@
 ## 3.0.0
 
 * BREAKING: move `of()` and `maybeOf()` from `ResponsiveWindowData` to `ResponsiveWindow`
+* BREAKING: report a `FlutterError` for unbounded width or height in all build modes
 * FEAT: add linear interpolation for numeric values with `interpolate(context)` and `interpolateWith(windowData)`
 * FEAT: support selective dependencies on window category, aspect, or both using Flutter's `InheritedModel`
 * FEAT: make `ResponsiveWindowValue.resolve(context)` depend only on the current window category
+* FEAT: make `interpolate(context)` depend only on width and breakpoints
 * FEAT: add `ResponsiveWindow.categoryOf()` and `ResponsiveWindow.maybeCategoryOf()`
 * FEAT: add `BuildContext.windowCategory` and `BuildContext.maybeWindowCategory`
 * FEAT: add `ResponsiveWindow.aspectOf()` and `ResponsiveWindow.maybeAspectOf()`
@@ -17,13 +19,18 @@
 * DOCS: explain numeric interpolation, omitted categories, and custom breakpoints
 * DOCS: document selective dependencies and value resolution in the README and public API
 * DOCS: clarify how resolved categories affect animated transitions and local widget state
+* DOCS: show how to block pointer events on outgoing layouts during transitions
+* DOCS: display fractional window dimensions in the example app
 * TEST: cover linear interpolation across all 16 combinations of optional categories
 * TEST: cover interpolation with custom breakpoints, repeated values, and non-finite inputs
+* TEST: verify that interpolation ignores height-only changes and tracks width within a category
+* TEST: cover unbounded constraints and zero-sized responsive scopes
 * TEST: cover selective and combined dependencies, breakpoint updates, and nested scopes
 * TEST: cover breakpoint boundaries and value equality
 * TEST: cover category comparisons, inclusive ranges, and reversed bounds
 * TEST: cover explicit value resolution and builder fallback behavior
 * TEST: cover animated transitions, local state preservation, and scope removal
+* TEST: cover pointer interaction with outgoing layouts during a fade
 * CHORE: update the package description to highlight selective updates and numeric interpolation
 * CHORE: remove the unused `uses-material-design` flag
 

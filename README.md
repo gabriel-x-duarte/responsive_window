@@ -24,6 +24,7 @@ Upgrading from 2.x? See [Migrating from 2.x to 3.0.0](#migrating-from-2x-to-300)
 - Provides breakpoint configuration through `ResponsiveWindowBreakpoints`
 - Provides geometric aspect helpers with `landscape`, `portrait`, and `square`
 - Supports selective dependencies on responsive category and aspect
+- Tracks width and breakpoint changes for numeric interpolation
 - Avoids unnecessary inherited dependency notifications with Flutter's `InheritedModel`
 - Provides optional accessors when a responsive window scope may not exist
 - Resolves responsive values with breakpoint fallbacks
@@ -300,7 +301,7 @@ selective dependencies.
 This allows widgets to depend only on the responsive information they actually
 need, instead of depending on the entire window data object.
 
-Three dependency levels are available:
+The three context accessors track different parts of the window data.
 
 | Accessor | Dependency | Notified by the provider when |
 |---|---|---|
@@ -383,6 +384,12 @@ or the geometric aspect changes.
 If the same widget also accesses `context.windowData`, it establishes a
 dependency on the complete window data.
 
+Flutter accumulates these dependencies for each element. If an element
+reads `context.windowData` and later reads only `context.windowCategory`,
+the earlier complete dependency can remain active while the element stays
+attached to the same provider. To isolate a selective read, perform it in
+a separate child widget using that child's own context.
+
 **Important:** Selective dependencies control notifications from the
 `ResponsiveWindow` provider. They do not prevent widgets from rebuilding
 for other reasons, such as parent rebuilds, local `setState` calls, or changes
@@ -404,7 +411,7 @@ layouts. The following table shows which dependency each operation adds.
 | `resolve(context)` | Responsive category |
 | `resolveWith(windowData)` | None added by the method |
 | `resolveFor(category)` | None added by the method |
-| `interpolate(context)` | Complete window data |
+| `interpolate(context)` | Width and breakpoints |
 | `interpolateWith(windowData)` | None added by the method |
 | `ResponsiveWindowBuilder` | Complete window data |
 | `ResponsiveWindowBuilder.animated` | Complete window data |
@@ -826,13 +833,21 @@ is approximately `19.33` and `22`, respectively.
 
 **Dependencies and updates**
 
-`interpolate(context)` reads the complete window data from the nearest
+`interpolate(context)` observes the width and breakpoints of the nearest
 `ResponsiveWindow`. A widget using it can be notified as the width changes
-within the same category.
+within the same category. Changing the breakpoints can also change the
+result at a fixed width.
 
-A change in height alone can also trigger a notification because the
-dependency includes the complete data. If the width and breakpoints stay
-the same, the calculated value stays the same.
+For example, consider the original configuration with `compact: 12`,
+`medium: 16`, and `expanded: 24`. Resizing from `720 × 500` to `720 × 1000`
+changes the window aspect. A widget that only calls
+`spacing.interpolate(context)` keeps its padding of `20` and receives no
+notification for this change. If the same widget also reads
+`context.windowAspect`, that dependency triggers a notification.
+
+The scope compares the width and the breakpoint configuration. A change
+to either can notify the widget even when the result stays constant, for
+example beyond the last configured point.
 
 `interpolateWith(windowData)` does not establish an inherited dependency.
 Any dependency comes from how you obtained `windowData`.
@@ -1262,6 +1277,32 @@ keep it outside the replaceable layout subtree.
 Since both layouts can be mounted at the same time, avoid assigning the
 same `GlobalKey` to widgets in the incoming and outgoing layouts.
 
+**Pointer events during a transition**
+
+An outgoing control can still receive a tap while it fades out if the
+incoming layout leaves that area uncovered. If only the current layout
+should receive pointer events, you can supply the following function as
+the `layoutBuilder` of `ResponsiveWindowBuilder.animated`.
+
+```dart
+Widget currentOnly(Widget? current, List<Widget> previous) {
+  return Stack(
+    alignment: Alignment.center,
+    children: [
+      for (final child in previous)
+        IgnorePointer(key: child.key, child: child),
+      if (current != null)
+        IgnorePointer(key: current.key, ignoring: false, child: current),
+    ],
+  );
+}
+```
+
+Using a keyed wrapper for each child lets Flutter keep the same wrapper
+when the current layout starts fading out. `IgnorePointer` blocks pointer
+events on the outgoing layouts while they remain visible. Keyboard focus
+is independent of pointer handling.
+
 #### Custom breakpoints
 
 You can customize the width `breakpoints` when wrapping your app.
@@ -1280,6 +1321,10 @@ const ResponsiveWindow(
 
 Breakpoints must be finite values greater than 0 and strictly increasing.
 Two adjacent breakpoints cannot have the same value.
+
+The constructor checks these conditions with assertions. If you load
+breakpoints from a server or a configuration file, validate them before
+constructing `ResponsiveWindowBreakpoints`, including in release builds.
 
 The values represent upper width boundaries. For example, with `compact: 640`,
 widths smaller than `640` are classified as `compact`.
@@ -1497,6 +1542,14 @@ If you use `context.windowData` or `context.maybeWindowData`, you can keep
 those calls unchanged. They still read the complete data from the nearest
 responsive scope.
 
+**Checking local layout constraints**
+
+Both dimensions must be bounded. Previously, an assertion checked this
+requirement in debug builds. Version 3.0.0 reports a `FlutterError` during
+layout in all build modes when either dimension is unbounded. If a local
+scope is inside a scrollable, give it a finite extent on the scrolling axis
+or move the scope above the scrollable.
+
 **Resolving values**
 
 Existing calls to `resolveWith(windowData)` from version 2.1.2 continue to
@@ -1687,15 +1740,17 @@ If the window jumps directly from one width to another, the calculated
 value changes immediately. Use `ResponsiveWindowBuilder.animated` when you
 want a timed transition between responsive layouts.
 
-#### Why does interpolation depend on complete responsive window data?
+#### Which changes notify a widget that uses `interpolate(context)`?
 
 The calculation requires the exact width and the configured breakpoints.
 The category alone cannot tell you how far the width is between two
 reference points.
 
-`interpolate(context)` reads `ResponsiveWindowData`, which also includes
-height. A height-only change can notify the widget even though the
-interpolated result stays the same.
+`interpolate(context)` tracks width and breakpoints. A change in height
+alone does not trigger a notification through this dependency.
+
+If the same widget also reads `context.windowData`, it still receives
+notifications for height changes through that complete dependency.
 
 If you already have the data, use `interpolateWith(windowData)` to calculate
 the value without adding a dependency.
@@ -1833,12 +1888,14 @@ Two scopes with the same dimensions can also produce different categories
 when their breakpoints differ. Each scope uses the default breakpoints
 unless you pass its own `breakpoints` configuration.
 
-#### Why am I getting an assertion error about unbounded constraints?
+#### Why am I getting a `FlutterError` about unbounded constraints?
 
-`ResponsiveWindow` requires bounded width and height constraints.
+`ResponsiveWindow` requires bounded width and height constraints in all
+build modes. The error includes the constraints received from the parent.
 
-This usually means it was placed inside a widget that provides unbounded
-constraints, such as scrollable layouts.
+For example, a vertical `SingleChildScrollView` gives its child unbounded
+height. Place the scope above the scroll view to observe the available
+window, or give the local scope a finite height inside the scroll view.
 
 For local responsive scopes, place `ResponsiveWindow` only when the parent
 defines a finite area for the subtree.

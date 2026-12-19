@@ -12,6 +12,9 @@ import 'package:flutter/widgets.dart';
 /// The width ranges documented for each value refer to the default
 /// [ResponsiveWindowBreakpoints.material3] breakpoints. Custom breakpoints can
 /// change the actual width range represented by each category.
+///
+/// Declaration order determines comparisons, fallback resolution, and the
+/// order of interpolation points, from the smallest width to the largest.
 enum ResponsiveWindowCategory {
   /// Compact width.
   ///
@@ -90,6 +93,8 @@ final class ResponsiveWindowBreakpoints {
   /// Creates width breakpoints for responsive category classification.
   ///
   /// The upper bounds must be finite, positive, and strictly increasing.
+  /// These conditions are checked by assertions. Validate values from
+  /// external configuration before constructing the breakpoints.
   const ResponsiveWindowBreakpoints({
     required this.compact,
     required this.medium,
@@ -143,6 +148,8 @@ final class ResponsiveWindowBreakpoints {
   final double large;
 
   /// Returns the responsive category for the given [width].
+  ///
+  /// Use a finite, non-negative width in logical pixels for layout decisions.
   ResponsiveWindowCategory categoryForWidth(double width) {
     if (width < compact) return ResponsiveWindowCategory.compact;
     if (width < medium) return ResponsiveWindowCategory.medium;
@@ -198,6 +205,9 @@ final class ResponsiveWindowBreakpoints {
 @immutable
 final class ResponsiveWindowData {
   /// Creates responsive layout data for the current window scope.
+  ///
+  /// For layout classification, supply finite, non-negative dimensions in
+  /// logical pixels. This constructor stores the supplied values unchanged.
   const ResponsiveWindowData({
     required this.width,
     required this.height,
@@ -328,7 +338,10 @@ final class ResponsiveWindowData {
   }
 }
 
-class _ResponsiveWindowProvider extends InheritedModel<Type> {
+// A read without a dependency observes all window data.
+enum _WindowDependency { category, aspect, interpolation }
+
+class _ResponsiveWindowProvider extends InheritedModel<_WindowDependency> {
   const _ResponsiveWindowProvider({
     required this.windowData,
     required super.child,
@@ -338,7 +351,7 @@ class _ResponsiveWindowProvider extends InheritedModel<Type> {
 
   static _ResponsiveWindowProvider? maybeOf(
     BuildContext context, {
-    Type? dependency,
+    _WindowDependency? dependency,
   }) {
     return InheritedModel.inheritFrom<_ResponsiveWindowProvider>(
       context,
@@ -354,12 +367,16 @@ class _ResponsiveWindowProvider extends InheritedModel<Type> {
   @override
   bool updateShouldNotifyDependent(
     _ResponsiveWindowProvider oldWidget,
-    Set<Type> dependencies,
+    Set<_WindowDependency> dependencies,
   ) {
-    return (dependencies.contains(ResponsiveWindowCategory) &&
-            windowData.category != oldWidget.windowData.category) ||
-        (dependencies.contains(ResponsiveWindowAspect) &&
-            windowData.aspect != oldWidget.windowData.aspect);
+    final previous = oldWidget.windowData;
+    return (dependencies.contains(_WindowDependency.interpolation) &&
+            (windowData.width != previous.width ||
+                windowData.breakpoints != previous.breakpoints)) ||
+        (dependencies.contains(_WindowDependency.category) &&
+            windowData.category != previous.category) ||
+        (dependencies.contains(_WindowDependency.aspect) &&
+            windowData.aspect != previous.aspect);
   }
 }
 
@@ -370,7 +387,8 @@ class _ResponsiveWindowProvider extends InheritedModel<Type> {
 ///
 /// It uses [LayoutBuilder], so it reads the layout constraints provided by its
 /// parent. When placed at the root, this usually represents the current Flutter
-/// app window size. Both axes must have bounded constraints.
+/// app window size. Throws a [FlutterError] during layout if the available
+/// width or height is unbounded.
 ///
 /// Use [of] to depend on all responsive window data, or [categoryOf] and
 /// [aspectOf] to depend only on the corresponding classification. These
@@ -436,7 +454,7 @@ class ResponsiveWindow extends StatelessWidget {
   static ResponsiveWindowCategory? maybeCategoryOf(BuildContext context) {
     return _ResponsiveWindowProvider.maybeOf(
       context,
-      dependency: ResponsiveWindowCategory,
+      dependency: _WindowDependency.category,
     )?.windowData.category;
   }
 
@@ -462,7 +480,7 @@ class ResponsiveWindow extends StatelessWidget {
   static ResponsiveWindowAspect? maybeAspectOf(BuildContext context) {
     return _ResponsiveWindowProvider.maybeOf(
       context,
-      dependency: ResponsiveWindowAspect,
+      dependency: _WindowDependency.aspect,
     )?.windowData.aspect;
   }
 
@@ -494,11 +512,14 @@ class ResponsiveWindow extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        assert(
-          constraints.hasBoundedWidth && constraints.hasBoundedHeight,
-          'ResponsiveWindow cannot be placed where the available width or '
-          'height is unbounded.',
-        );
+        if (!constraints.hasBoundedWidth || !constraints.hasBoundedHeight) {
+          throw FlutterError(
+            'ResponsiveWindow requires bounded width and height constraints.\n'
+            'Received $constraints.\n'
+            'Place ResponsiveWindow above the scrollable or provide finite '
+            'constraints on both axes.',
+          );
+        }
 
         return _ResponsiveWindowProvider(
           windowData: ResponsiveWindowData(
@@ -628,13 +649,23 @@ extension ResponsiveWindowNumericValue<T extends num>
     on ResponsiveWindowValue<T> {
   /// Interpolates using the width and breakpoints of the nearest scope.
   ///
-  /// This method depends on all responsive window data. Use
+  /// This method depends on width and breakpoints. A change in height alone
+  /// does not notify a widget through this dependency. Use
   /// [ResponsiveWindowValue.resolve] for discrete, category-only updates.
   ///
   /// Throws a [FlutterError] if there is no [ResponsiveWindow] ancestor.
   /// The same input requirements as [interpolateWith] apply.
   double interpolate(BuildContext context) {
-    return interpolateWith(ResponsiveWindow.of(context));
+    final provider = _ResponsiveWindowProvider.maybeOf(
+      context,
+      dependency: _WindowDependency.interpolation,
+    );
+
+    if (provider == null) {
+      throw ResponsiveWindow._missingResponsiveWindowError();
+    }
+
+    return interpolateWith(provider.windowData);
   }
 
   /// Interpolates using [windowData] without reading the widget tree.
@@ -738,6 +769,8 @@ class ResponsiveWindowBuilder extends StatelessWidget {
   ///
   /// Resizing can rebuild the current layout without starting a transition.
   /// During a transition, outgoing and incoming layouts can coexist.
+  /// A custom [layoutBuilder] can use [IgnorePointer] to prevent taps on
+  /// outgoing layouts while keeping them visible.
   const ResponsiveWindowBuilder.animated({
     super.key,
     required this.compact,
