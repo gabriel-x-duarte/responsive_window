@@ -1,3 +1,32 @@
+## 3.0.0
+
+* BREAKING: move `of()` and `maybeOf()` from `ResponsiveWindowData` to `ResponsiveWindow`
+* FEAT: add linear interpolation for numeric values with `interpolate(context)` and `interpolateWith(windowData)`
+* FEAT: support selective dependencies on window category, aspect, or both using Flutter's `InheritedModel`
+* FEAT: make `ResponsiveWindowValue.resolve(context)` depend only on the current window category
+* FEAT: add `ResponsiveWindow.categoryOf()` and `ResponsiveWindow.maybeCategoryOf()`
+* FEAT: add `BuildContext.windowCategory` and `BuildContext.maybeWindowCategory`
+* FEAT: add `ResponsiveWindow.aspectOf()` and `ResponsiveWindow.maybeAspectOf()`
+* FEAT: add `BuildContext.windowAspect` and `BuildContext.maybeWindowAspect`
+* FEAT: add `ResponsiveWindowValue.resolveFor(category)` for resolution without window data or context
+* FEAT: add `isAtLeast()`, `isAtMost()`, and `isBetween()` to `ResponsiveWindowCategory`
+* FEAT: add `isBetween()` to `ResponsiveWindowData`
+* REFACTOR: simplify fallback resolution for responsive values and builders
+* REFACTOR: centralize category comparisons in `ResponsiveWindowCategory`
+* DOCS: add a migration guide from 2.x to 3.0.0
+* DOCS: explain numeric interpolation, omitted categories, and custom breakpoints
+* DOCS: document selective dependencies and value resolution in the README and public API
+* DOCS: clarify how resolved categories affect animated transitions and local widget state
+* TEST: cover linear interpolation across all 16 combinations of optional categories
+* TEST: cover interpolation with custom breakpoints, repeated values, and non-finite inputs
+* TEST: cover selective and combined dependencies, breakpoint updates, and nested scopes
+* TEST: cover breakpoint boundaries and value equality
+* TEST: cover category comparisons, inclusive ranges, and reversed bounds
+* TEST: cover explicit value resolution and builder fallback behavior
+* TEST: cover animated transitions, local state preservation, and scope removal
+* CHORE: update the package description to highlight selective updates and numeric interpolation
+* CHORE: remove the unused `uses-material-design` flag
+
 ## 2.1.2
 
 * DOCS: document local state behavior when switching responsive layouts

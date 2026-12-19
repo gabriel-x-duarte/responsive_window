@@ -128,14 +128,16 @@ void main() {
     test(
       'supports value equality',
       () {
-        const ResponsiveWindowBreakpoints first = ResponsiveWindowBreakpoints(
+        // ignore: prefer_const_constructors
+        final ResponsiveWindowBreakpoints first = ResponsiveWindowBreakpoints(
           compact: 600,
           medium: 840,
           expanded: 1200,
           large: 1600,
         );
 
-        const ResponsiveWindowBreakpoints second = ResponsiveWindowBreakpoints(
+        // ignore: prefer_const_constructors
+        final ResponsiveWindowBreakpoints second = ResponsiveWindowBreakpoints(
           compact: 600,
           medium: 840,
           expanded: 1200,
@@ -149,6 +151,7 @@ void main() {
           large: 1680,
         );
 
+        expect(identical(first, second), isFalse);
         expect(first, second);
         expect(first.hashCode, second.hashCode);
         expect(first, isNot(third));
@@ -160,7 +163,9 @@ void main() {
       () {
         expect(
           ResponsiveWindowBreakpoints.material3.toString(),
-          'ResponsiveWindowBreakpoints(compact: 600.0, medium: 840.0, expanded: 1200.0, large: 1600.0)',
+          'ResponsiveWindowBreakpoints('
+          'compact: ${600.0}, medium: ${840.0}, '
+          'expanded: ${1200.0}, large: ${1600.0})',
         );
       },
     );
@@ -207,6 +212,126 @@ void main() {
           ),
           throwsAssertionError,
         );
+      },
+    );
+
+    test(
+      'rejects equal adjacent breakpoints and non-finite boundaries',
+      () {
+        void check(List<double> limits) {
+          expect(
+            () => ResponsiveWindowBreakpoints(
+              compact: limits[0],
+              medium: limits[1],
+              expanded: limits[2],
+              large: limits[3],
+            ),
+            throwsAssertionError,
+            reason: 'limits=$limits',
+          );
+        }
+
+        const defaults = <double>[600, 840, 1200, 1600];
+        for (int i = 0; i < defaults.length; i++) {
+          if (i > 0) {
+            check(List.of(defaults)..[i] = defaults[i - 1]);
+          }
+          for (final invalid in const [
+            double.nan,
+            double.negativeInfinity,
+            double.infinity,
+          ]) {
+            check(List.of(defaults)..[i] = invalid);
+          }
+        }
+      },
+    );
+  });
+
+  group('ResponsiveWindowCategory comparisons', () {
+    // Define the public order independently of the enum's implementation.
+    const ordered = <ResponsiveWindowCategory>[
+      ResponsiveWindowCategory.compact,
+      ResponsiveWindowCategory.medium,
+      ResponsiveWindowCategory.expanded,
+      ResponsiveWindowCategory.large,
+      ResponsiveWindowCategory.extraLarge,
+    ];
+    const widths = <double>[0, 600, 840, 1200, 1600];
+
+    test(
+      'isAtLeast and isAtMost include equality for every category pair',
+      () {
+        expect(ResponsiveWindowCategory.values, ordered);
+        for (int i = 0; i < ordered.length; i++) {
+          final category = ordered[i];
+          final data = dataForWidth(widths[i]);
+          expect(data.category, category);
+
+          for (int j = 0; j < ordered.length; j++) {
+            final limit = ordered[j];
+            final reason = 'category=$category, limit=$limit';
+            expect(category.isAtLeast(limit), i >= j, reason: reason);
+            expect(category.isAtMost(limit), i <= j, reason: reason);
+            expect(data.isAtLeast(limit), i >= j, reason: reason);
+            expect(data.isAtMost(limit), i <= j, reason: reason);
+          }
+        }
+      },
+    );
+
+    test(
+      'isBetween includes both endpoints and rejects reversed ranges',
+      () {
+        for (int i = 0; i < ordered.length; i++) {
+          final category = ordered[i];
+          final data = dataForWidth(widths[i]);
+          for (int first = 0; first < ordered.length; first++) {
+            for (int last = 0; last < ordered.length; last++) {
+              final min = ordered[first];
+              final max = ordered[last];
+              final expected = first <= i && i <= last;
+              final reason = 'category=$category, range=[$min, $max]';
+
+              expect(category.isBetween(min, max), expected, reason: reason);
+              expect(data.isBetween(min, max), expected, reason: reason);
+            }
+          }
+        }
+      },
+    );
+
+    test(
+      'fractional custom boundaries select exactly one width helper',
+      () {
+        const limits = ResponsiveWindowBreakpoints(
+          compact: 500.25,
+          medium: 800.5,
+          expanded: 1150.75,
+          large: 1500.125,
+        );
+        const boundaries = <double>[500.25, 800.5, 1150.75, 1500.125];
+
+        for (int i = 0; i < boundaries.length; i++) {
+          for (final offset in const [-0.001, 0.0, 0.001]) {
+            final width = boundaries[i] + offset;
+            final data = dataForWidth(width, breakpoints: limits);
+            final expected = ordered[offset < 0 ? i : i + 1];
+
+            expect(data.category, expected, reason: 'width=$width');
+            expect(
+              [
+                if (data.isCompact) ResponsiveWindowCategory.compact,
+                if (data.isMedium) ResponsiveWindowCategory.medium,
+                if (data.isExpanded) ResponsiveWindowCategory.expanded,
+                if (data.isLarge) ResponsiveWindowCategory.large,
+                if (data.isExtraLarge) ResponsiveWindowCategory.extraLarge,
+              ],
+              [expected],
+              reason: 'width=$width',
+            );
+          }
+        }
       },
     );
   });
@@ -483,7 +608,10 @@ void main() {
 
         expect(
           data.toString(),
-          'ResponsiveWindowData(width: 840.0, height: 600.0, category: ResponsiveWindowCategory.expanded, aspect: ResponsiveWindowAspect.landscape, breakpoints: ResponsiveWindowBreakpoints(compact: 600.0, medium: 840.0, expanded: 1200.0, large: 1600.0))',
+          'ResponsiveWindowData(width: ${840.0}, height: ${600.0}, '
+          'category: ResponsiveWindowCategory.expanded, '
+          'aspect: ResponsiveWindowAspect.landscape, '
+          'breakpoints: ${ResponsiveWindowBreakpoints.material3})',
         );
       },
     );
@@ -618,7 +746,7 @@ void main() {
         await tester.pumpWidget(
           Builder(
             builder: (context) {
-              windowData = ResponsiveWindowData.maybeOf(context);
+              windowData = ResponsiveWindow.maybeOf(context);
 
               return const SizedBox();
             },
@@ -636,7 +764,7 @@ void main() {
           Builder(
             builder: (context) {
               expect(
-                () => ResponsiveWindowData.of(context),
+                () => ResponsiveWindow.of(context),
                 throwsA(isA<FlutterError>()),
               );
 
@@ -694,7 +822,7 @@ void main() {
     );
 
     testWidgets(
-      'context.windowData reads from the nearest ResponsiveWindow when scopes are nested',
+      'context.windowData uses the nearest ResponsiveWindow when scopes are nested',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(1200, 900);
@@ -748,6 +876,738 @@ void main() {
     );
   });
 
+  group('ResponsiveWindow selective access', () {
+    testWidgets(
+      'returns null from all optional accessors without a scope',
+      (tester) async {
+        await tester.pumpWidget(
+          Builder(
+            builder: (context) {
+              expect(ResponsiveWindow.maybeOf(context), isNull);
+              expect(ResponsiveWindow.maybeCategoryOf(context), isNull);
+              expect(ResponsiveWindow.maybeAspectOf(context), isNull);
+              expect(context.maybeWindowData, isNull);
+              expect(context.maybeWindowCategory, isNull);
+              expect(context.maybeWindowAspect, isNull);
+              return const SizedBox();
+            },
+          ),
+        );
+      },
+    );
+
+    testWidgets(
+      'throws the same FlutterError from all required accessors',
+      (tester) async {
+        await tester.pumpWidget(
+          Builder(
+            builder: (context) {
+              final List<String> messages = [];
+
+              for (final callback in <Object? Function()>[
+                () => ResponsiveWindow.of(context),
+                () => ResponsiveWindow.categoryOf(context),
+                () => ResponsiveWindow.aspectOf(context),
+                () => context.windowData,
+                () => context.windowCategory,
+                () => context.windowAspect,
+              ]) {
+                try {
+                  callback();
+                  fail('Expected a FlutterError.');
+                } on FlutterError catch (error) {
+                  messages.add(error.toString());
+                }
+              }
+
+              expect(messages, hasLength(6));
+              expect(messages.toSet(), hasLength(1));
+              expect(
+                messages.first,
+                contains('No ResponsiveWindow found in context.'),
+              );
+
+              return const SizedBox();
+            },
+          ),
+        );
+      },
+    );
+
+    testWidgets(
+      'static and BuildContext accessors return equivalent values',
+      (tester) async {
+        await tester.pumpWidget(
+          constrainedResponsiveWindow(
+            width: 700,
+            height: 500,
+            child: Builder(
+              builder: (context) {
+                expect(ResponsiveWindow.of(context), context.windowData);
+                expect(
+                  ResponsiveWindow.maybeOf(context),
+                  context.maybeWindowData,
+                );
+                expect(
+                  ResponsiveWindow.categoryOf(context),
+                  context.windowCategory,
+                );
+                expect(
+                  ResponsiveWindow.maybeCategoryOf(context),
+                  context.maybeWindowCategory,
+                );
+                expect(
+                  ResponsiveWindow.aspectOf(context),
+                  context.windowAspect,
+                );
+                expect(
+                  ResponsiveWindow.maybeAspectOf(context),
+                  context.maybeWindowAspect,
+                );
+                expect(context.windowCategory, ResponsiveWindowCategory.medium);
+                expect(context.windowAspect, ResponsiveWindowAspect.landscape);
+                return const SizedBox();
+              },
+            ),
+          ),
+        );
+      },
+    );
+
+    testWidgets(
+      'selective accessors use the nearest nested scope',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(1800, 1400);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        late ResponsiveWindowCategory outerCategory;
+        late ResponsiveWindowAspect outerAspect;
+        late ResponsiveWindowCategory innerCategory;
+        late ResponsiveWindowAspect innerAspect;
+
+        await tester.pumpWidget(
+          constrainedResponsiveWindow(
+            width: 1100,
+            height: 700,
+            child: Builder(
+              builder: (context) {
+                outerCategory = context.windowCategory;
+                outerAspect = context.windowAspect;
+                return Center(
+                  child: SizedBox(
+                    width: 400,
+                    height: 600,
+                    child: ResponsiveWindow(
+                      child: Builder(
+                        builder: (context) {
+                          innerCategory = context.windowCategory;
+                          innerAspect = context.windowAspect;
+                          return const SizedBox();
+                        },
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+
+        expect(outerCategory, ResponsiveWindowCategory.expanded);
+        expect(outerAspect, ResponsiveWindowAspect.landscape);
+        expect(innerCategory, ResponsiveWindowCategory.compact);
+        expect(innerAspect, ResponsiveWindowAspect.portrait);
+      },
+    );
+
+    testWidgets(
+      'updates optional access when its scope is removed and restored',
+      (tester) async {
+        final scopeEnabled = ValueNotifier<bool>(true);
+        addTearDown(scopeEnabled.dispose);
+
+        final probeKey = GlobalKey<_DependencyProbeState>();
+        final counter = _DependencyCounter();
+
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(1200, 900);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          testDirectionality(
+            child: Center(
+              child: SizedBox(
+                width: 900,
+                height: 600,
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: scopeEnabled,
+                  child: _DependencyProbe(
+                    key: probeKey,
+                    counter: counter,
+                    read: (context) => context.maybeWindowCategory,
+                  ),
+                  builder: (context, enabled, child) =>
+                      enabled ? ResponsiveWindow(child: child!) : child!,
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(find.byKey(probeKey), findsOneWidget);
+        expect(counter.value, ResponsiveWindowCategory.expanded);
+
+        scopeEnabled.value = false;
+        await tester.pump();
+
+        expect(find.byKey(probeKey), findsOneWidget);
+        expect(counter.value, isNull);
+
+        scopeEnabled.value = true;
+        await tester.pump();
+
+        expect(find.byKey(probeKey), findsOneWidget);
+        expect(counter.value, ResponsiveWindowCategory.expanded);
+      },
+    );
+  });
+
+  group('InheritedModel selective dependencies', () {
+    testWidgets(
+      'category observers ignore changes within the same category',
+      (tester) async {
+        final harnessKey = GlobalKey<_WindowHarnessState>();
+        final categoryCounter = _DependencyCounter();
+        final fullCounter = _DependencyCounter();
+        final aspectCounter = _DependencyCounter();
+        final resolvedCounter = _DependencyCounter();
+
+        await _pumpHarness(
+          tester,
+          key: harnessKey,
+          width: 900,
+          height: 600,
+          child: Stack(
+            children: [
+              _DependencyProbe(
+                counter: categoryCounter,
+                read: (context) => context.windowCategory,
+              ),
+              _DependencyProbe(
+                counter: fullCounter,
+                read: (context) => context.windowData,
+              ),
+              _DependencyProbe(
+                counter: aspectCounter,
+                read: (context) => context.windowAspect,
+              ),
+              _DependencyProbe(
+                counter: resolvedCounter,
+                read: (context) => const ResponsiveWindowValue<int>(
+                  compact: 1,
+                  expanded: 3,
+                ).resolve(context),
+              ),
+            ],
+          ),
+        );
+
+        expect(categoryCounter.changes, 1);
+        expect(fullCounter.changes, 1);
+        expect(aspectCounter.changes, 1);
+        expect(resolvedCounter.changes, 1);
+
+        harnessKey.currentState!.update(width: 950);
+        await tester.pump();
+
+        expect(categoryCounter.changes, 1);
+        expect(aspectCounter.changes, 1);
+        expect(resolvedCounter.changes, 1);
+        expect(fullCounter.changes, 2);
+
+        harnessKey.currentState!.update(width: 1000);
+        await tester.pump();
+
+        expect(categoryCounter.changes, 1);
+        expect(aspectCounter.changes, 1);
+        expect(resolvedCounter.changes, 1);
+        expect(fullCounter.changes, 3);
+        expect(categoryCounter.builds, 1);
+        expect(aspectCounter.builds, 1);
+        expect(resolvedCounter.builds, 1);
+        expect(fullCounter.builds, 3);
+      },
+    );
+
+    testWidgets(
+      'crossing a breakpoint notifies category and resolve observers',
+      (tester) async {
+        final harnessKey = GlobalKey<_WindowHarnessState>();
+        final categoryCounter = _DependencyCounter();
+        final aspectCounter = _DependencyCounter();
+        final resolvedCounter = _DependencyCounter();
+
+        await _pumpHarness(
+          tester,
+          key: harnessKey,
+          width: 820,
+          height: 600,
+          child: Stack(
+            children: [
+              _DependencyProbe(
+                counter: categoryCounter,
+                read: (context) => ResponsiveWindow.categoryOf(context),
+              ),
+              _DependencyProbe(
+                counter: aspectCounter,
+                read: (context) => ResponsiveWindow.aspectOf(context),
+              ),
+              _DependencyProbe(
+                counter: resolvedCounter,
+                read: (context) => const ResponsiveWindowValue<int>(
+                  compact: 1,
+                  medium: 2,
+                  expanded: 3,
+                ).resolve(context),
+              ),
+            ],
+          ),
+        );
+
+        harnessKey.currentState!.update(width: 840);
+        await tester.pump();
+
+        expect(categoryCounter.changes, 2);
+        expect(aspectCounter.changes, 1);
+        expect(resolvedCounter.changes, 2);
+        expect(categoryCounter.value, ResponsiveWindowCategory.expanded);
+        expect(resolvedCounter.value, 3);
+      },
+    );
+
+    testWidgets(
+      'height-only changes notify full data but not unchanged aspects',
+      (tester) async {
+        final harnessKey = GlobalKey<_WindowHarnessState>();
+        final categoryCounter = _DependencyCounter();
+        final aspectCounter = _DependencyCounter();
+        final fullCounter = _DependencyCounter();
+
+        await _pumpHarness(
+          tester,
+          key: harnessKey,
+          width: 900,
+          height: 500,
+          child: Stack(
+            children: [
+              _DependencyProbe(
+                counter: categoryCounter,
+                read: (context) => context.windowCategory,
+              ),
+              _DependencyProbe(
+                counter: aspectCounter,
+                read: (context) => context.windowAspect,
+              ),
+              _DependencyProbe(
+                counter: fullCounter,
+                read: (context) => context.windowData,
+              ),
+            ],
+          ),
+        );
+
+        harnessKey.currentState!.update(height: 700);
+        await tester.pump();
+
+        expect(categoryCounter.changes, 1);
+        expect(aspectCounter.changes, 1);
+        expect(fullCounter.changes, 2);
+        expect(categoryCounter.builds, 1);
+        expect(aspectCounter.builds, 1);
+        expect(fullCounter.builds, 2);
+        expect((fullCounter.value! as ResponsiveWindowData).height, 700);
+      },
+    );
+
+    testWidgets(
+      'aspect changes notify aspect but not unchanged category',
+      (tester) async {
+        final harnessKey = GlobalKey<_WindowHarnessState>();
+        final categoryCounter = _DependencyCounter();
+        final aspectCounter = _DependencyCounter();
+        final fullCounter = _DependencyCounter();
+
+        await _pumpHarness(
+          tester,
+          key: harnessKey,
+          width: 900,
+          height: 600,
+          child: Stack(
+            children: [
+              _DependencyProbe(
+                counter: categoryCounter,
+                read: (context) => context.windowCategory,
+              ),
+              _DependencyProbe(
+                counter: aspectCounter,
+                read: (context) => context.windowAspect,
+              ),
+              _DependencyProbe(
+                counter: fullCounter,
+                read: (context) => context.windowData,
+              ),
+            ],
+          ),
+        );
+
+        harnessKey.currentState!.update(height: 900);
+        await tester.pump();
+        expect(categoryCounter.changes, 1);
+        expect(aspectCounter.changes, 2);
+        expect(fullCounter.changes, 2);
+        expect(aspectCounter.value, ResponsiveWindowAspect.square);
+
+        harnessKey.currentState!.update(height: 1000);
+        await tester.pump();
+        expect(categoryCounter.changes, 1);
+        expect(aspectCounter.changes, 3);
+        expect(fullCounter.changes, 3);
+        expect(aspectCounter.value, ResponsiveWindowAspect.portrait);
+      },
+    );
+
+    testWidgets(
+      'combined category and aspect dependencies notify for either change',
+      (tester) async {
+        final harnessKey = GlobalKey<_WindowHarnessState>();
+        final combinedCounter = _DependencyCounter();
+
+        await _pumpHarness(
+          tester,
+          key: harnessKey,
+          width: 900,
+          height: 600,
+          child: _DependencyProbe(
+            counter: combinedCounter,
+            read: (context) => (
+              context.windowCategory,
+              context.windowAspect,
+            ),
+          ),
+        );
+
+        harnessKey.currentState!.update(width: 920);
+        await tester.pump();
+        expect(combinedCounter.changes, 1);
+
+        harnessKey.currentState!.update(height: 920);
+        await tester.pump();
+        expect(combinedCounter.changes, 2);
+
+        harnessKey.currentState!.update(width: 1200);
+        await tester.pump();
+        expect(combinedCounter.changes, 3);
+      },
+    );
+
+    testWidgets(
+      'complete data dependency overrides selective filtering',
+      (tester) async {
+        final harnessKey = GlobalKey<_WindowHarnessState>();
+        final mixedCounter = _DependencyCounter();
+        final fullCounter = _DependencyCounter();
+
+        await _pumpHarness(
+          tester,
+          key: harnessKey,
+          width: 900,
+          height: 600,
+          child: Stack(
+            children: [
+              _DependencyProbe(
+                counter: mixedCounter,
+                read: (context) => (
+                  context.windowCategory,
+                  context.windowData,
+                ),
+              ),
+              _DependencyProbe(
+                counter: fullCounter,
+                read: (context) => context.windowData,
+              ),
+            ],
+          ),
+        );
+
+        harnessKey.currentState!.update(width: 920);
+        await tester.pump();
+        expect(mixedCounter.changes, 2);
+        expect(fullCounter.changes, 2);
+      },
+    );
+
+    testWidgets(
+      'category observers ignore breakpoint changes that preserve the category',
+      (tester) async {
+        final harnessKey = GlobalKey<_WindowHarnessState>();
+        final categoryCounter = _DependencyCounter();
+        final aspectCounter = _DependencyCounter();
+        final fullCounter = _DependencyCounter();
+
+        await _pumpHarness(
+          tester,
+          key: harnessKey,
+          width: 900,
+          height: 600,
+          child: Stack(
+            children: [
+              _DependencyProbe(
+                counter: categoryCounter,
+                read: (context) => context.windowCategory,
+              ),
+              _DependencyProbe(
+                counter: aspectCounter,
+                read: (context) => context.windowAspect,
+              ),
+              _DependencyProbe(
+                counter: fullCounter,
+                read: (context) => context.windowData,
+              ),
+            ],
+          ),
+        );
+
+        harnessKey.currentState!.update(
+          breakpoints: const ResponsiveWindowBreakpoints(
+            compact: 620,
+            medium: 850,
+            expanded: 1250,
+            large: 1650,
+          ),
+        );
+        await tester.pump();
+        expect(categoryCounter.changes, 1);
+        expect(aspectCounter.changes, 1);
+        expect(fullCounter.changes, 2);
+
+        harnessKey.currentState!.update(
+          breakpoints: const ResponsiveWindowBreakpoints(
+            compact: 620,
+            medium: 950,
+            expanded: 1250,
+            large: 1650,
+          ),
+        );
+        await tester.pump();
+        expect(categoryCounter.changes, 2);
+        expect(aspectCounter.changes, 1);
+        expect(fullCounter.changes, 3);
+        expect(categoryCounter.value, ResponsiveWindowCategory.medium);
+      },
+    );
+
+    testWidgets(
+      'equal breakpoints do not notify complete data observers',
+      (tester) async {
+        final harnessKey = GlobalKey<_WindowHarnessState>();
+        final fullCounter = _DependencyCounter();
+
+        await _pumpHarness(
+          tester,
+          key: harnessKey,
+          width: 900,
+          height: 600,
+          child: _DependencyProbe(
+            counter: fullCounter,
+            read: (context) => context.windowData,
+          ),
+        );
+
+        final ResponsiveWindowBreakpoints equivalentBreakpoints =
+            // ignore: prefer_const_constructors
+            ResponsiveWindowBreakpoints(
+          compact: 600,
+          medium: 840,
+          expanded: 1200,
+          large: 1600,
+        );
+
+        expect(
+          identical(
+            equivalentBreakpoints,
+            ResponsiveWindowBreakpoints.material3,
+          ),
+          isFalse,
+        );
+
+        expect(
+          equivalentBreakpoints,
+          ResponsiveWindowBreakpoints.material3,
+        );
+
+        harnessKey.currentState!.update(
+          breakpoints: equivalentBreakpoints,
+        );
+
+        await tester.pump();
+        expect(fullCounter.changes, 1);
+        expect(fullCounter.builds, 1);
+      },
+    );
+
+    testWidgets(
+      'unchanged window data does not notify complete observers',
+      (tester) async {
+        final harnessKey = GlobalKey<_WindowHarnessState>();
+        final fullCounter = _DependencyCounter();
+
+        await _pumpHarness(
+          tester,
+          key: harnessKey,
+          width: 900,
+          height: 600,
+          child: _DependencyProbe(
+            counter: fullCounter,
+            read: (context) => context.windowData,
+          ),
+        );
+
+        harnessKey.currentState!.update(width: 900, height: 600);
+        await tester.pump();
+
+        expect(fullCounter.changes, 1);
+        expect(fullCounter.builds, 1);
+      },
+    );
+
+    testWidgets(
+      'category dependency tracks category even if fallback value is equal',
+      (tester) async {
+        final harnessKey = GlobalKey<_WindowHarnessState>();
+        final resolvedCounter = _DependencyCounter();
+
+        await _pumpHarness(
+          tester,
+          key: harnessKey,
+          width: 900,
+          height: 600,
+          child: _DependencyProbe(
+            counter: resolvedCounter,
+            read: (context) => const ResponsiveWindowValue<int>(
+              compact: 1,
+              expanded: 3,
+            ).resolve(context),
+          ),
+        );
+
+        expect(resolvedCounter.value, 3);
+        harnessKey.currentState!.update(width: 1200);
+        await tester.pump();
+
+        expect(resolvedCounter.changes, 2);
+        expect(resolvedCounter.builds, 2);
+        expect(resolvedCounter.value, 3);
+      },
+    );
+
+    testWidgets(
+      'a nested scope isolates selective dependencies from outer changes',
+      (tester) async {
+        final outerKey = GlobalKey<_WindowHarnessState>();
+        final innerKey = GlobalKey<_WindowHarnessState>();
+        final innerCounter = _DependencyCounter();
+        final outerCounter = _DependencyCounter();
+
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(2400, 1800);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          _WindowHarness(
+            key: outerKey,
+            width: 1300,
+            height: 1100,
+            child: Stack(
+              children: [
+                _DependencyProbe(
+                  counter: outerCounter,
+                  read: (context) => context.windowCategory,
+                ),
+                _WindowHarness(
+                  key: innerKey,
+                  width: 500,
+                  height: 700,
+                  child: _DependencyProbe(
+                    counter: innerCounter,
+                    read: (context) => context.windowCategory,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+
+        expect(outerCounter.value, ResponsiveWindowCategory.large);
+        expect(innerCounter.value, ResponsiveWindowCategory.compact);
+
+        outerKey.currentState!.update(width: 1100);
+        await tester.pump();
+
+        expect(outerCounter.changes, 2);
+        expect(outerCounter.value, ResponsiveWindowCategory.expanded);
+        expect(innerCounter.changes, 1);
+        expect(innerCounter.value, ResponsiveWindowCategory.compact);
+
+        innerKey.currentState!.update(width: 650);
+        await tester.pump();
+
+        expect(innerCounter.changes, 2);
+        expect(innerCounter.value, ResponsiveWindowCategory.medium);
+        expect(outerCounter.changes, 2);
+      },
+    );
+
+    testWidgets(
+      'ResponsiveWindowBuilder reads updated width within the same category',
+      (tester) async {
+        final harnessKey = GlobalKey<_WindowHarnessState>();
+        final builderCounter = _DependencyCounter();
+
+        await _pumpHarness(
+          tester,
+          key: harnessKey,
+          width: 900,
+          height: 600,
+          child: ResponsiveWindowBuilder(
+            compact: (context, data) => const SizedBox(),
+            expanded: (context, data) {
+              builderCounter.builds++;
+              builderCounter.value = data.width;
+              return Text(data.width.toStringAsFixed(1));
+            },
+          ),
+        );
+
+        expect(builderCounter.value, 900);
+        harnessKey.currentState!.update(width: 950);
+        await tester.pump();
+        expect(builderCounter.builds, greaterThan(1));
+        expect(builderCounter.value, 950);
+        expect(find.text('950.0'), findsOneWidget);
+      },
+    );
+  });
+
   group('ResponsiveWindowValue', () {
     test(
       'resolves exact configured values for each category',
@@ -761,11 +1621,17 @@ void main() {
           extraLarge: 'extraLarge',
         );
 
-        expect(value.resolveWith(dataForWidth(500)), 'compact');
-        expect(value.resolveWith(dataForWidth(600)), 'medium');
-        expect(value.resolveWith(dataForWidth(840)), 'expanded');
-        expect(value.resolveWith(dataForWidth(1200)), 'large');
-        expect(value.resolveWith(dataForWidth(1600)), 'extraLarge');
+        expect(value.resolveFor(ResponsiveWindowCategory.compact), 'compact');
+        expect(value.resolveFor(ResponsiveWindowCategory.medium), 'medium');
+        expect(
+          value.resolveFor(ResponsiveWindowCategory.expanded),
+          'expanded',
+        );
+        expect(value.resolveFor(ResponsiveWindowCategory.large), 'large');
+        expect(
+          value.resolveFor(ResponsiveWindowCategory.extraLarge),
+          'extraLarge',
+        );
       },
     );
 
@@ -779,11 +1645,11 @@ void main() {
           large: 'large',
         );
 
-        expect(value.resolveWith(dataForWidth(500)), 'compact');
-        expect(value.resolveWith(dataForWidth(600)), 'medium');
-        expect(value.resolveWith(dataForWidth(840)), 'medium');
-        expect(value.resolveWith(dataForWidth(1200)), 'large');
-        expect(value.resolveWith(dataForWidth(1600)), 'large');
+        expect(value.resolveFor(ResponsiveWindowCategory.compact), 'compact');
+        expect(value.resolveFor(ResponsiveWindowCategory.medium), 'medium');
+        expect(value.resolveFor(ResponsiveWindowCategory.expanded), 'medium');
+        expect(value.resolveFor(ResponsiveWindowCategory.large), 'large');
+        expect(value.resolveFor(ResponsiveWindowCategory.extraLarge), 'large');
       },
     );
 
@@ -794,11 +1660,11 @@ void main() {
           compact: 1,
         );
 
-        expect(value.resolveWith(dataForWidth(500)), 1);
-        expect(value.resolveWith(dataForWidth(600)), 1);
-        expect(value.resolveWith(dataForWidth(840)), 1);
-        expect(value.resolveWith(dataForWidth(1200)), 1);
-        expect(value.resolveWith(dataForWidth(1600)), 1);
+        expect(value.resolveFor(ResponsiveWindowCategory.compact), 1);
+        expect(value.resolveFor(ResponsiveWindowCategory.medium), 1);
+        expect(value.resolveFor(ResponsiveWindowCategory.expanded), 1);
+        expect(value.resolveFor(ResponsiveWindowCategory.large), 1);
+        expect(value.resolveFor(ResponsiveWindowCategory.extraLarge), 1);
       },
     );
 
@@ -813,14 +1679,99 @@ void main() {
           large: null,
         );
 
-        expect(value.resolveWith(dataForWidth(600)), 'compact');
-        expect(value.resolveWith(dataForWidth(1200)), 'expanded');
-        expect(value.resolveWith(dataForWidth(1600)), 'expanded');
+        expect(value.resolveFor(ResponsiveWindowCategory.medium), 'compact');
+        expect(value.resolveFor(ResponsiveWindowCategory.large), 'expanded');
+        expect(
+          value.resolveFor(ResponsiveWindowCategory.extraLarge),
+          'expanded',
+        );
+      },
+    );
+
+    test(
+      'resolveWith uses the category from the supplied custom breakpoints',
+      () {
+        const columns = ResponsiveWindowValue<int>(
+          compact: 1,
+          medium: 2,
+          expanded: 3,
+        );
+        const limits = ResponsiveWindowBreakpoints(
+          compact: 640,
+          medium: 900,
+          expanded: 1280,
+          large: 1680,
+        );
+
+        expect(columns.resolveWith(dataForWidth(840)), 3);
+        expect(columns.resolveWith(dataForWidth(840, breakpoints: limits)), 2);
+        expect(columns.resolveWith(dataForWidth(900, breakpoints: limits)), 3);
+        expect(columns.resolveWith(dataForWidth(2000, breakpoints: limits)), 3);
+      },
+    );
+
+    test(
+      'a nullable compact value remains the fallback until the first override',
+      () {
+        const label = ResponsiveWindowValue<String?>(
+          compact: null,
+          expanded: 'Details',
+        );
+        const empty = ResponsiveWindowValue<String?>(compact: null);
+
+        for (final category in ResponsiveWindowCategory.values) {
+          expect(empty.resolveFor(category), isNull);
+        }
+        expect(label.resolveWith(dataForWidth(0)), isNull);
+        expect(label.resolveFor(ResponsiveWindowCategory.medium), isNull);
+        expect(label.resolveWith(dataForWidth(840)), 'Details');
+        expect(
+          label.resolveFor(ResponsiveWindowCategory.extraLarge),
+          'Details',
+        );
+      },
+    );
+
+    test(
+      'false, zero and an empty string are explicit overrides',
+      () {
+        const enabled = ResponsiveWindowValue<bool>(
+          compact: true,
+          medium: false,
+        );
+        const inset = ResponsiveWindowValue<int>(compact: 8, medium: 0);
+        const label = ResponsiveWindowValue<String>(compact: 'Pay', medium: '');
+        final data = dataForWidth(900);
+
+        expect(enabled.resolveWith(data), isFalse);
+        expect(inset.resolveWith(data), 0);
+        expect(label.resolveWith(data), isEmpty);
+      },
+    );
+
+    test(
+      'all 16 optional configurations fall back only to smaller categories',
+      () {
+        const widths = <double>[320, 600, 840, 1200, 1600];
+        for (int mask = 0; mask < 16; mask++) {
+          final value = _valuesForMask(mask);
+          final points = _pointsForMask(mask);
+
+          for (int i = 0; i < widths.length; i++) {
+            final width = widths[i];
+            final data = dataForWidth(width);
+            final category = ResponsiveWindowCategory.values[i];
+            final expected = points.lastWhere((p) => p.width <= width).value;
+            final reason = 'mask=$mask, category=$category';
+            expect(value.resolveFor(category), expected, reason: reason);
+            expect(value.resolveWith(data), expected, reason: reason);
+          }
+        }
       },
     );
 
     testWidgets(
-      'resolve uses ResponsiveWindowData from context',
+      'resolve uses the responsive category from context',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(1000, 700);
@@ -851,6 +1802,774 @@ void main() {
         );
 
         expect(resolvedValue, 3);
+      },
+    );
+
+    test(
+      'resolveFor supports all explicit categories without a widget tree',
+      () {
+        const value = ResponsiveWindowValue<int>(
+          compact: 10,
+          expanded: 30,
+          extraLarge: 50,
+        );
+
+        expect(value.resolveFor(ResponsiveWindowCategory.compact), 10);
+        expect(value.resolveFor(ResponsiveWindowCategory.medium), 10);
+        expect(value.resolveFor(ResponsiveWindowCategory.expanded), 30);
+        expect(value.resolveFor(ResponsiveWindowCategory.large), 30);
+        expect(value.resolveFor(ResponsiveWindowCategory.extraLarge), 50);
+      },
+    );
+
+    testWidgets(
+      'resolve throws FlutterError without ResponsiveWindow',
+      (tester) async {
+        await tester.pumpWidget(
+          Builder(
+            builder: (context) {
+              expect(
+                () => const ResponsiveWindowValue<int>(compact: 1)
+                    .resolve(context),
+                throwsA(isA<FlutterError>()),
+              );
+
+              return const SizedBox();
+            },
+          ),
+        );
+      },
+    );
+  });
+
+  group('ResponsiveWindowNumericValue.interpolateWith', () {
+    const spacing = ResponsiveWindowValue<double>(
+      compact: 12,
+      medium: 16,
+      expanded: 24,
+    );
+
+    test(
+      'returns exact reference values and interpolates common app widths',
+      () {
+        expect(spacing.interpolateWith(dataForWidth(0)), 12.0);
+        expect(spacing.interpolateWith(dataForWidth(600)), 16.0);
+        expect(spacing.interpolateWith(dataForWidth(840)), 24.0);
+
+        final expected = <double, double>{
+          360: 14.4,
+          400: 44 / 3,
+          700: 58 / 3,
+          720: 20,
+          780: 22,
+          1089: 24,
+          1920: 24,
+        };
+        for (final entry in expected.entries) {
+          final width = entry.key;
+          expect(
+            spacing.interpolateWith(dataForWidth(width)),
+            closeTo(entry.value, 1e-10),
+            reason: 'width=$width',
+          );
+        }
+      },
+    );
+
+    test(
+      'a large reference extends the interpolation beyond expanded',
+      () {
+        const extended = ResponsiveWindowValue<double>(
+          compact: 12,
+          medium: 16,
+          expanded: 24,
+          large: 32,
+        );
+        final data = dataForWidth(1089);
+        expect(spacing.interpolateWith(data), 24.0);
+        expect(extended.interpolateWith(data), closeTo(443 / 15, 1e-10));
+        expect(extended.interpolateWith(dataForWidth(1200)), 32.0);
+        expect(extended.interpolateWith(dataForWidth(1600)), 32.0);
+      },
+    );
+
+    test(
+      'a compact-only value stays constant for every width',
+      () {
+        const value = ResponsiveWindowValue<double>(compact: 12.75);
+        for (final width in const <double>[0, 360, 600, 900, 1600, 4096]) {
+          expect(value.interpolateWith(dataForWidth(width)), 12.75);
+        }
+      },
+    );
+
+    test(
+      'omitted categories are skipped while equal references form a plateau',
+      () {
+        const direct = ResponsiveWindowValue<double>(
+          compact: 12,
+          expanded: 24,
+        );
+        const plateau = ResponsiveWindowValue<double>(
+          compact: 12,
+          medium: 12,
+          expanded: 24,
+        );
+
+        expect(direct.resolveWith(dataForWidth(420)), 12.0);
+        expect(direct.interpolateWith(dataForWidth(420)), 18.0);
+        expect(
+          direct.interpolateWith(dataForWidth(600)),
+          closeTo(144 / 7, 1e-10),
+        );
+        expect(plateau.interpolateWith(dataForWidth(420)), 12.0);
+        expect(plateau.interpolateWith(dataForWidth(600)), 12.0);
+        expect(plateau.interpolateWith(dataForWidth(720)), 18.0);
+        expect(plateau.interpolateWith(dataForWidth(1089)), 24.0);
+      },
+    );
+
+    test(
+      'interpolates directly from compact to extraLarge',
+      () {
+        const value = ResponsiveWindowValue<int>(compact: 0, extraLarge: 80);
+        for (final width in const <double>[300, 600, 840, 1200, 1600]) {
+          expect(
+            value.interpolateWith(dataForWidth(width)),
+            closeTo(width / 20, 1e-10),
+            reason: 'width=$width',
+          );
+        }
+        expect(value.interpolateWith(dataForWidth(2400)), 80.0);
+      },
+    );
+
+    test(
+      'fractional breakpoints and values use the local lower boundaries',
+      () {
+        const limits = ResponsiveWindowBreakpoints(
+          compact: 500.25,
+          medium: 800.75,
+          expanded: 1200.25,
+          large: 1700.75,
+        );
+        const value = ResponsiveWindowValue<double>(
+          compact: 2.5,
+          medium: 6.5,
+          expanded: 8.25,
+          large: 4.25,
+          extraLarge: -3.75,
+        );
+        final expected = <double, double>{
+          250.125: 4.5,
+          500.25: 6.5,
+          650.5: 7.375,
+          800.75: 8.25,
+          1000.5: 6.25,
+          1200.25: 4.25,
+          1450.5: 0.25,
+          1700.75: -3.75,
+          2048: -3.75,
+        };
+
+        for (final entry in expected.entries) {
+          final width = entry.key;
+          final data = dataForWidth(width, breakpoints: limits);
+          expect(
+            value.interpolateWith(data),
+            closeTo(entry.value, 1e-10),
+            reason: 'width=$width',
+          );
+        }
+      },
+    );
+
+    test(
+      'all 16 configurations pass through their anchors and stay linear',
+      () {
+        for (int mask = 0; mask < 16; mask++) {
+          final value = _valuesForMask(mask);
+          final points = _pointsForMask(mask);
+
+          for (final point in points) {
+            expect(
+              value.interpolateWith(dataForWidth(point.width)),
+              point.value,
+              reason: 'mask=$mask, anchor=$point',
+            );
+          }
+
+          for (int i = 1; i < points.length; i++) {
+            final left = points[i - 1];
+            final right = points[i];
+            for (final fraction in const [0.001, 0.25, 0.5, 0.75, 0.999]) {
+              final width = left.width + (right.width - left.width) * fraction;
+              final expected =
+                  left.value + (right.value - left.value) * fraction;
+              expect(
+                value.interpolateWith(dataForWidth(width)),
+                closeTo(expected, 1e-9),
+                reason: 'mask=$mask, width=$width, fraction=$fraction',
+              );
+            }
+          }
+
+          expect(
+            value.interpolateWith(dataForWidth(points.last.width + 1000)),
+            points.last.value,
+            reason: 'mask=$mask, beyond last configured point',
+          );
+        }
+      },
+    );
+
+    test(
+      'approaches each configured boundary continuously from both sides',
+      () {
+        final value = _valuesForMask(15);
+        for (final point in _pointsForMask(15).skip(1)) {
+          for (final delta in const [-0.000001, 0.000001]) {
+            final width = point.width + delta;
+            expect(
+              value.interpolateWith(dataForWidth(width)),
+              closeTo(point.value, 1e-6),
+              reason: 'width=$width',
+            );
+          }
+        }
+      },
+    );
+
+    test(
+      'int, double and mixed num inputs yield fractional double results',
+      () {
+        const integers = ResponsiveWindowValue<int>(compact: 1, medium: 4);
+        const doubles = ResponsiveWindowValue<double>(compact: 1, medium: 4);
+        const mixed = ResponsiveWindowValue<num>(compact: 1, medium: 4.0);
+        final data = dataForWidth(300);
+
+        double read<T extends num>(ResponsiveWindowValue<T> value) {
+          return value.interpolateWith(data);
+        }
+
+        final double fromInts = integers.interpolateWith(data);
+        final double fromDoubles = doubles.interpolateWith(data);
+        final double fromMixed = mixed.interpolateWith(data);
+
+        expect(fromInts, 2.5);
+        expect(fromDoubles, 2.5);
+        expect(fromMixed, 2.5);
+        expect(read(integers), 2.5);
+        expect(read(doubles), 2.5);
+        expect(read(mixed), 2.5);
+        expect(integers.resolveWith(data), 1);
+      },
+    );
+
+    test(
+      'extreme opposite finite endpoints have a finite midpoint',
+      () {
+        const value = ResponsiveWindowValue<double>(
+          compact: -double.maxFinite,
+          medium: double.maxFinite,
+        );
+        expect(value.interpolateWith(dataForWidth(0)), -double.maxFinite);
+        expect(value.interpolateWith(dataForWidth(300)), 0);
+        expect(value.interpolateWith(dataForWidth(600)), double.maxFinite);
+      },
+    );
+
+    test(
+      'finite widths below zero clamp to the first reference',
+      () {
+        expect(spacing.interpolateWith(dataForWidth(-1)), 12.0);
+      },
+    );
+
+    test(
+      'rejects non-finite widths even for a constant configuration',
+      () {
+        const value = ResponsiveWindowValue<int>(compact: 1);
+        for (final width in const [
+          double.nan,
+          double.infinity,
+          double.negativeInfinity,
+        ]) {
+          expect(
+            () => value.interpolateWith(dataForWidth(width)),
+            throwsArgumentError,
+            reason: 'width=$width',
+          );
+        }
+      },
+    );
+
+    test(
+      'rejects each non-finite value even outside the current interval',
+      () {
+        for (final invalid in const [
+          double.nan,
+          double.infinity,
+          double.negativeInfinity,
+        ]) {
+          final cases = [
+            ResponsiveWindowValue<double>(compact: invalid),
+            ResponsiveWindowValue<double>(compact: 1, medium: invalid),
+            ResponsiveWindowValue<double>(compact: 1, expanded: invalid),
+            ResponsiveWindowValue<double>(compact: 1, large: invalid),
+            ResponsiveWindowValue<double>(compact: 1, extraLarge: invalid),
+          ];
+
+          for (int i = 0; i < cases.length; i++) {
+            final value = cases[i];
+            final category = ResponsiveWindowCategory.values[i];
+            expect(
+              () => value.interpolateWith(dataForWidth(0)),
+              throwsArgumentError,
+              reason: 'category=$category, value=$invalid',
+            );
+          }
+        }
+      },
+    );
+  });
+
+  group('Responsive window usage during resizing', () {
+    const padding = ResponsiveWindowValue<int>(
+      compact: 12,
+      medium: 16,
+      expanded: 24,
+    );
+
+    testWidgets(
+      'fluid padding resizes the content without rebuilding a stable grid',
+      (tester) async {
+        final key = GlobalKey<_WindowHarnessState>();
+        const gridKey = ValueKey<String>('grid');
+        const columns = ResponsiveWindowValue<int>(
+          compact: 1,
+          medium: 2,
+          expanded: 3,
+        );
+        int gridBuilds = 0;
+        int columnCount = 0;
+
+        // The same widget instance isolates the grid's inherited dependency.
+        final grid = Builder(
+          builder: (context) {
+            gridBuilds++;
+            columnCount = columns.resolve(context);
+            return const SizedBox.expand(key: gridKey);
+          },
+        );
+
+        await _pumpHarness(
+          tester,
+          key: key,
+          width: 660,
+          height: 500,
+          child: Builder(
+            builder: (context) {
+              return Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: padding.interpolate(context),
+                ),
+                child: grid,
+              );
+            },
+          ),
+        );
+
+        double gridWidth() => tester.getSize(find.byKey(gridKey)).width;
+
+        expect(gridWidth(), 624); // 660 - 2 * 18
+        expect(columnCount, 2);
+        expect(gridBuilds, 1);
+
+        key.currentState!.update(width: 780);
+        await tester.pump();
+        expect(gridWidth(), 736); // 780 - 2 * 22
+        expect(columnCount, 2);
+        expect(gridBuilds, 1);
+
+        key.currentState!.update(width: 840);
+        await tester.pump();
+        expect(gridWidth(), 792); // 840 - 2 * 24
+        expect(columnCount, 3);
+        expect(gridBuilds, 2);
+
+        key.currentState!.update(width: 660);
+        await tester.pump();
+        expect(gridWidth(), 624);
+        expect(columnCount, 2);
+        expect(gridBuilds, 3);
+      },
+    );
+
+    testWidgets(
+      'changing breakpoints can change padding without changing category',
+      (tester) async {
+        final key = GlobalKey<_WindowHarnessState>();
+        final fluid = _DependencyCounter();
+        final discrete = _DependencyCounter();
+
+        await _pumpHarness(
+          tester,
+          key: key,
+          width: 700,
+          height: 500,
+          child: Stack(
+            children: [
+              _DependencyProbe(counter: fluid, read: padding.interpolate),
+              _DependencyProbe(counter: discrete, read: padding.resolve),
+            ],
+          ),
+        );
+
+        expect(fluid.value, closeTo(58 / 3, 1e-10));
+        expect(discrete.value, 16);
+
+        key.currentState!.update(
+          breakpoints: const ResponsiveWindowBreakpoints(
+            compact: 640,
+            medium: 900,
+            expanded: 1280,
+            large: 1680,
+          ),
+        );
+        await tester.pump();
+
+        expect(fluid.value, closeTo(232 / 13, 1e-10));
+        expect(fluid.changes, 2);
+        expect(fluid.builds, 2);
+        expect(discrete.value, 16);
+        expect(discrete.changes, 1);
+        expect(discrete.builds, 1);
+
+        key.currentState!.update(
+          breakpoints: ResponsiveWindowBreakpoints.material3,
+        );
+        await tester.pump();
+        expect(fluid.value, closeTo(58 / 3, 1e-10));
+        expect(discrete.builds, 1);
+      },
+    );
+
+    testWidgets(
+      'interpolation observes height changes but uses only horizontal metrics',
+      (tester) async {
+        final key = GlobalKey<_WindowHarnessState>();
+        final fluid = _DependencyCounter();
+        await _pumpHarness(
+          tester,
+          key: key,
+          width: 720,
+          height: 500,
+          child: _DependencyProbe(counter: fluid, read: padding.interpolate),
+        );
+
+        expect(fluid.value, 20.0);
+        key.currentState!.update(height: 1000);
+        await tester.pump();
+        expect(fluid.changes, 2);
+        expect(fluid.builds, 2);
+        expect(fluid.value, 20.0);
+      },
+    );
+
+    testWidgets(
+      'a nested panel uses its own breakpoints and ignores outer resizes',
+      (tester) async {
+        final key = GlobalKey<_WindowHarnessState>();
+        final outer = _DependencyCounter();
+        final inner = _DependencyCounter();
+        const limits = ResponsiveWindowBreakpoints(
+          compact: 400,
+          medium: 800,
+          expanded: 1000,
+          large: 1400,
+        );
+
+        await _pumpHarness(
+          tester,
+          key: key,
+          width: 1200,
+          height: 700,
+          child: Stack(
+            children: [
+              _DependencyProbe(counter: outer, read: padding.interpolate),
+              SizedBox(
+                width: 600,
+                height: 400,
+                child: ResponsiveWindow(
+                  breakpoints: limits,
+                  child: _DependencyProbe(
+                    counter: inner,
+                    read: padding.interpolate,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+
+        expect(outer.value, 24.0);
+        expect(inner.value, 20.0);
+        key.currentState!.update(width: 720);
+        await tester.pump();
+        expect(outer.value, 20.0);
+        expect(inner.builds, 1);
+
+        // The outer width now constrains the previously fixed panel.
+        key.currentState!.update(width: 500);
+        await tester.pump();
+        expect(inner.value, 18.0);
+        expect(inner.builds, 2);
+        expect(outer.value, closeTo(46 / 3, 1e-10));
+      },
+    );
+
+    testWidgets(
+      'context and explicit APIs agree when growing and shrinking',
+      (tester) async {
+        final key = GlobalKey<_WindowHarnessState>();
+        final probe = _DependencyCounter();
+        await _pumpHarness(
+          tester,
+          key: key,
+          width: 360,
+          height: 600,
+          child: _DependencyProbe(
+            counter: probe,
+            read: (context) {
+              final data = context.windowData;
+              final category = context.windowCategory;
+              expect(padding.resolve(context), padding.resolveWith(data));
+              expect(padding.resolve(context), padding.resolveFor(category));
+              expect(
+                padding.interpolate(context),
+                padding.interpolateWith(data),
+              );
+              return data.width;
+            },
+          ),
+        );
+
+        expect(probe.value, 360);
+        for (final width in const <double>[
+          600,
+          840,
+          1200,
+          1600,
+          1800,
+          1450,
+          1000,
+          720,
+          599.5,
+          0,
+          360
+        ]) {
+          key.currentState!.update(width: width);
+          await tester.pump();
+          expect(probe.value, width);
+        }
+      },
+    );
+
+    testWidgets(
+      'widget values switch navigation at the configured breakpoint only',
+      (tester) async {
+        final key = GlobalKey<_WindowHarnessState>();
+        const navigation = ResponsiveWindowValue<Widget>(
+          compact: Text('Bottom navigation'),
+          expanded: Text('Navigation rail'),
+        );
+
+        await _pumpHarness(
+          tester,
+          key: key,
+          width: 599,
+          height: 400,
+          child: Builder(builder: navigation.resolve),
+        );
+
+        expect(find.text('Bottom navigation'), findsOneWidget);
+        for (final width in const <double>[600, 839.75, 840, 1700, 720]) {
+          key.currentState!.update(width: width);
+          await tester.pump();
+          final rail = width >= 840;
+          expect(
+            find.text('Navigation rail'),
+            rail ? findsOneWidget : findsNothing,
+            reason: 'width=$width',
+          );
+          expect(
+            find.text('Bottom navigation'),
+            rail ? findsNothing : findsOneWidget,
+            reason: 'width=$width',
+          );
+        }
+      },
+    );
+
+    testWidgets(
+      'a fallback builder receives the actual category and fluid spacing',
+      (tester) async {
+        final key = GlobalKey<_WindowHarnessState>();
+        const columns = ResponsiveWindowValue<int>(compact: 1, medium: 2);
+        await _pumpHarness(
+          tester,
+          key: key,
+          width: 660,
+          height: 500,
+          child: ResponsiveWindowBuilder(
+            compact: (context, data) {
+              final count = columns.resolveWith(data);
+              final inset = padding.interpolateWith(data).toStringAsFixed(1);
+              return Text('$count columns, $inset padding');
+            },
+            expanded: (context, data) => const Text('Wide grid'),
+          ),
+        );
+
+        expect(find.text('2 columns, 18.0 padding'), findsOneWidget);
+        key.currentState!.update(width: 780);
+        await tester.pump();
+        expect(find.text('2 columns, 22.0 padding'), findsOneWidget);
+        key.currentState!.update(width: 840);
+        await tester.pump();
+        expect(find.text('Wide grid'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'a range-based toolbar observes category changes, not every pixel',
+      (tester) async {
+        final key = GlobalKey<_WindowHarnessState>();
+        final toolbar = _DependencyCounter();
+        await _pumpHarness(
+          tester,
+          key: key,
+          width: 599.5,
+          height: 500,
+          child: _DependencyProbe(
+            counter: toolbar,
+            read: (context) => context.windowCategory.isBetween(
+              ResponsiveWindowCategory.medium,
+              ResponsiveWindowCategory.large,
+            ),
+          ),
+        );
+
+        expect(toolbar.value, isFalse);
+        key.currentState!.update(width: 600);
+        await tester.pump();
+        expect(toolbar.value, isTrue);
+        expect(toolbar.builds, 2);
+
+        key.currentState!.update(width: 839.5, height: 900);
+        await tester.pump();
+        expect(toolbar.builds, 2);
+
+        // The boolean stays true, but the observed category changes.
+        key.currentState!.update(width: 1200);
+        await tester.pump();
+        expect(toolbar.value, isTrue);
+        expect(toolbar.builds, 3);
+
+        key.currentState!.update(width: 1600);
+        await tester.pump();
+        expect(toolbar.value, isFalse);
+        expect(toolbar.builds, 4);
+      },
+    );
+
+    testWidgets(
+      'a complete dependency is retained after a later selective read',
+      (tester) async {
+        final key = GlobalKey<_WindowHarnessState>();
+        final counter = _DependencyCounter();
+        bool readAll = true;
+
+        await _pumpHarness(
+          tester,
+          key: key,
+          width: 900,
+          height: 500,
+          child: _DependencyProbe(
+            counter: counter,
+            read: (context) =>
+                readAll ? context.windowData : context.windowCategory,
+          ),
+        );
+        expect(counter.value, isA<ResponsiveWindowData>());
+
+        readAll = false;
+        key.currentState!.update(width: 920);
+        await tester.pump();
+        expect(counter.value, ResponsiveWindowCategory.expanded);
+
+        key.currentState!.update(width: 940);
+        await tester.pump();
+        expect(counter.changes, 3);
+        expect(counter.builds, 3);
+      },
+    );
+
+    testWidgets(
+      'root scope classifies logical pixels on a high-density display',
+      (tester) async {
+        tester.view.devicePixelRatio = 2;
+        tester.view.physicalSize = const Size(1199, 1600);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final counter = _DependencyCounter();
+        await tester.pumpWidget(
+          ResponsiveWindow(
+            child: _DependencyProbe(
+              counter: counter,
+              read: (context) => context.windowData,
+            ),
+          ),
+        );
+
+        final first = counter.value! as ResponsiveWindowData;
+        expect(first.size, const Size(599.5, 800));
+        expect(first.category, ResponsiveWindowCategory.compact);
+
+        tester.view.physicalSize = const Size(1200, 1600);
+        await tester.pump();
+        final second = counter.value! as ResponsiveWindowData;
+        expect(second.size, const Size(600, 800));
+        expect(second.category, ResponsiveWindowCategory.medium);
+        expect(padding.interpolateWith(second), 16.0);
+      },
+    );
+
+    testWidgets(
+      'interpolate reports the missing scope while explicit reads still work',
+      (tester) async {
+        const inputKey = ValueKey<String>('outside');
+        await tester.pumpWidget(const SizedBox(key: inputKey));
+        final context = tester.element(find.byKey(inputKey));
+
+        expect(
+          () => padding.interpolate(context),
+          throwsA(
+            isA<FlutterError>().having(
+              (error) => error.toString(),
+              'message',
+              contains('No ResponsiveWindow found in context.'),
+            ),
+          ),
+        );
+        final data = dataForWidth(720);
+        expect(padding.resolveFor(data.category), 16);
+        expect(padding.resolveWith(data), 16);
+        expect(padding.interpolateWith(data), 20.0);
       },
     );
   });
@@ -1026,6 +2745,39 @@ void main() {
         expect(builderData.aspect, ResponsiveWindowAspect.landscape);
       },
     );
+
+    testWidgets(
+      'preserves compatible local state when the non-animated builder changes category',
+      (tester) async {
+        final harnessKey = GlobalKey<_WindowHarnessState>();
+
+        await _pumpHarness(
+          tester,
+          key: harnessKey,
+          width: 700,
+          height: 500,
+          child: ResponsiveWindowBuilder(
+            compact: (context, data) =>
+                const _StatefulCounter(label: 'compact'),
+            medium: (context, data) => const _StatefulCounter(label: 'medium'),
+          ),
+        );
+
+        expect(find.text('medium: 0'), findsOneWidget);
+
+        await tester.tap(find.text('medium: 0'));
+        await tester.pump();
+        expect(find.text('medium: 1'), findsOneWidget);
+
+        harnessKey.currentState!.update(width: 500);
+        await tester.pump();
+
+        // Without AnimatedSwitcher or distinct keys, Flutter reuses the State
+        // because both selected widgets have the same type and key.
+        expect(find.text('medium: 1'), findsNothing);
+        expect(find.text('compact: 1'), findsOneWidget);
+      },
+    );
   });
 
   group('ResponsiveWindowBuilder.animated', () {
@@ -1100,6 +2852,61 @@ void main() {
     );
 
     testWidgets(
+      'starts transitions only when the resolved responsive category changes',
+      (tester) async {
+        final harnessKey = GlobalKey<_WindowHarnessState>();
+        int outgoingChildren = 0;
+
+        await _pumpHarness(
+          tester,
+          key: harnessKey,
+          width: 1700,
+          height: 500,
+          child: ResponsiveWindowBuilder.animated(
+            duration: const Duration(milliseconds: 300),
+            layoutBuilder: (currentChild, previousChildren) {
+              outgoingChildren = previousChildren.length;
+
+              return AnimatedSwitcher.defaultLayoutBuilder(
+                currentChild,
+                previousChildren,
+              );
+            },
+            compact: (context, data) => const Text('compact'),
+            medium: (context, data) => const Text('medium'),
+          ),
+        );
+
+        await tester.pumpAndSettle();
+
+        expect(find.text('medium'), findsOneWidget);
+        expect(outgoingChildren, 0);
+
+        // Both extraLarge and large resolve to the medium builder.
+        harnessKey.currentState!.update(width: 1300);
+        await tester.pump();
+
+        expect(find.text('medium'), findsOneWidget);
+        expect(outgoingChildren, 0);
+
+        // Compact resolves to a different builder and starts a transition.
+        harnessKey.currentState!.update(width: 500);
+        await tester.pump();
+
+        expect(find.text('compact'), findsOneWidget);
+        expect(find.text('medium'), findsOneWidget);
+        expect(outgoingChildren, 1);
+
+        // The outgoing builder is removed after the transition completes.
+        await tester.pumpAndSettle();
+
+        expect(find.text('compact'), findsOneWidget);
+        expect(find.text('medium'), findsNothing);
+        expect(outgoingChildren, 0);
+      },
+    );
+
+    testWidgets(
       'creates an animated transition when resolved builder changes',
       (tester) async {
         Future<void> pumpForWidth(double width) async {
@@ -1141,6 +2948,34 @@ void main() {
 
         expect(find.text('medium'), findsNothing);
         expect(find.text('compact'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'updates animated builder data without switching resolved category',
+      (tester) async {
+        final harnessKey = GlobalKey<_WindowHarnessState>();
+
+        await _pumpHarness(
+          tester,
+          key: harnessKey,
+          width: 900,
+          height: 600,
+          child: ResponsiveWindowBuilder.animated(
+            duration: const Duration(milliseconds: 300),
+            compact: (context, data) => const Text('compact'),
+            expanded: (context, data) =>
+                Text('expanded: ${data.width.toStringAsFixed(1)}'),
+          ),
+        );
+
+        expect(find.text('expanded: 900.0'), findsOneWidget);
+        harnessKey.currentState!.update(width: 950);
+        await tester.pump();
+
+        expect(find.text('expanded: 950.0'), findsOneWidget);
+        expect(find.text('expanded: 900.0'), findsNothing);
+        expect(find.text('compact'), findsNothing);
       },
     );
 
@@ -1239,10 +3074,265 @@ void main() {
       },
     );
   });
+
+  group('ResponsiveWindowBuilder layout identity', () {
+    testWidgets(
+      'a non-animated branch with a different key gets fresh local state',
+      (tester) async {
+        final key = GlobalKey<_WindowHarnessState>();
+        await _pumpHarness(
+          tester,
+          key: key,
+          width: 500,
+          height: 500,
+          child: ResponsiveWindowBuilder(
+            compact: (context, data) => const _StatefulCounter(
+              key: ValueKey<String>('list'),
+              label: 'list',
+            ),
+            expanded: (context, data) => const _StatefulCounter(
+              key: ValueKey<String>('grid'),
+              label: 'grid',
+            ),
+          ),
+        );
+        await tester.tap(find.text('list: 0'));
+        await tester.pump();
+        expect(find.text('list: 1'), findsOneWidget);
+
+        key.currentState!.update(width: 900);
+        await tester.pump();
+        expect(find.text('list: 1'), findsNothing);
+        expect(find.text('grid: 0'), findsOneWidget);
+        expect(find.byType(AnimatedSwitcher), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'different resolved categories animate even with one shared callback',
+      (tester) async {
+        final key = GlobalKey<_WindowHarnessState>();
+        Widget layout(BuildContext context, ResponsiveWindowData data) {
+          return Text(data.category.name);
+        }
+
+        await _pumpHarness(
+          tester,
+          key: key,
+          width: 500,
+          height: 400,
+          child: ResponsiveWindowBuilder.animated(
+            compact: layout,
+            medium: layout,
+          ),
+        );
+
+        key.currentState!.update(width: 600);
+        await tester.pump();
+        expect(find.text('compact'), findsOneWidget);
+        expect(find.text('medium'), findsOneWidget);
+        await tester.pumpAndSettle();
+        expect(find.text('compact'), findsNothing);
+        expect(find.text('medium'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'replacing a callback within one resolved category updates in place',
+      (tester) async {
+        final key = GlobalKey<_WindowHarnessState>();
+        final changed = ValueNotifier<bool>(false);
+        addTearDown(changed.dispose);
+        await _pumpHarness(
+          tester,
+          key: key,
+          width: 700,
+          height: 400,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: changed,
+            builder: (context, updated, child) {
+              return ResponsiveWindowBuilder.animated(
+                compact: updated
+                    ? (context, data) => const Text('new')
+                    : (context, data) => const Text('old'),
+              );
+            },
+          ),
+        );
+        expect(find.text('old'), findsOneWidget);
+        changed.value = true;
+        await tester.pump();
+        expect(find.text('new'), findsOneWidget);
+        expect(find.text('old'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'adding a nearer fallback animates even when the width stays fixed',
+      (tester) async {
+        final key = GlobalKey<_WindowHarnessState>();
+        final enableRail = ValueNotifier<bool>(false);
+        addTearDown(enableRail.dispose);
+        await _pumpHarness(
+          tester,
+          key: key,
+          width: 1300,
+          height: 650,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: enableRail,
+            builder: (context, enabled, child) {
+              return ResponsiveWindowBuilder.animated(
+                compact: (context, data) => const Text('bottom bar'),
+                expanded:
+                    enabled ? (context, data) => const Text('rail') : null,
+              );
+            },
+          ),
+        );
+
+        expect(find.text('bottom bar'), findsOneWidget);
+        enableRail.value = true;
+        await tester.pump();
+        expect(find.text('bottom bar'), findsOneWidget);
+        expect(find.text('rail'), findsOneWidget);
+        await tester.pumpAndSettle();
+        expect(find.text('bottom bar'), findsNothing);
+        expect(find.text('rail'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'rapid changes and a return to the first layout leave one active child',
+      (tester) async {
+        final key = GlobalKey<_WindowHarnessState>();
+        await _pumpHarness(
+          tester,
+          key: key,
+          width: 500,
+          height: 500,
+          child: ResponsiveWindowBuilder.animated(
+            duration: const Duration(milliseconds: 400),
+            compact: (context, data) => const Text('compact'),
+            medium: (context, data) => const Text('medium'),
+            expanded: (context, data) => const Text('expanded'),
+          ),
+        );
+
+        for (final width in const <double>[700, 900, 500]) {
+          key.currentState!.update(width: width);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(tester.takeException(), isNull);
+        }
+
+        await tester.pumpAndSettle();
+        expect(find.text('compact'), findsOneWidget);
+        expect(find.text('medium'), findsNothing);
+        expect(find.text('expanded'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'custom durations, curves and transitions reach the switcher',
+      (tester) async {
+        final key = GlobalKey<_WindowHarnessState>();
+        const incoming = Duration(milliseconds: 600);
+        const outgoing = Duration(milliseconds: 150);
+
+        await _pumpHarness(
+          tester,
+          key: key,
+          width: 500,
+          height: 500,
+          child: ResponsiveWindowBuilder.animated(
+            duration: incoming,
+            reverseDuration: outgoing,
+            switchInCurve: Curves.easeIn,
+            switchOutCurve: Curves.easeOut,
+            transitionBuilder: (child, animation) {
+              return ScaleTransition(scale: animation, child: child);
+            },
+            compact: (context, data) => const Text('compact'),
+            medium: (context, data) => const Text('medium'),
+          ),
+        );
+
+        final switcher = tester.widget<AnimatedSwitcher>(
+          find.byType(AnimatedSwitcher),
+        );
+        expect(switcher.duration, incoming);
+        expect(switcher.reverseDuration, outgoing);
+        expect(switcher.switchInCurve, Curves.easeIn);
+        expect(switcher.switchOutCurve, Curves.easeOut);
+
+        key.currentState!.update(width: 700);
+        await tester.pump();
+        expect(find.byType(ScaleTransition), findsNWidgets(2));
+        await tester.pumpAndSettle();
+        expect(find.byType(ScaleTransition), findsOneWidget);
+        expect(find.text('medium'), findsOneWidget);
+        expect(find.text('compact'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'removing an animating layout leaves no active ticker or exception',
+      (tester) async {
+        final key = GlobalKey<_WindowHarnessState>();
+        await _pumpHarness(
+          tester,
+          key: key,
+          width: 500,
+          height: 500,
+          child: ResponsiveWindowBuilder.animated(
+            duration: const Duration(seconds: 1),
+            compact: (context, data) => const Text('compact'),
+            medium: (context, data) => const Text('medium'),
+          ),
+        );
+        key.currentState!.update(width: 700);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.text('medium'), findsOneWidget);
+        expect(find.text('compact'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        expect(find.byType(AnimatedSwitcher), findsNothing);
+        expect(tester.hasRunningAnimations, isFalse);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+}
+
+// Each bit toggles one optional category. Non-monotonic values make accidental
+// sorting by value or selection of the wrong interval visible.
+ResponsiveWindowValue<double> _valuesForMask(int mask) {
+  return ResponsiveWindowValue<double>(
+    compact: 12,
+    medium: (mask & 1) != 0 ? 20.0 : null,
+    expanded: (mask & 2) != 0 ? -4.0 : null,
+    large: (mask & 4) != 0 ? 32.0 : null,
+    extraLarge: (mask & 8) != 0 ? 16.0 : null,
+  );
+}
+
+// Expected points are explicit, independent of categoryForWidth and resolveFor.
+List<({double width, double value})> _pointsForMask(int mask) {
+  return [
+    (width: 0.0, value: 12.0),
+    if ((mask & 1) != 0) (width: 600.0, value: 20.0),
+    if ((mask & 2) != 0) (width: 840.0, value: -4.0),
+    if ((mask & 4) != 0) (width: 1200.0, value: 32.0),
+    if ((mask & 8) != 0) (width: 1600.0, value: 16.0),
+  ];
 }
 
 class _StatefulCounter extends StatefulWidget {
   const _StatefulCounter({
+    super.key,
     required this.label,
   });
 
@@ -1266,4 +3356,119 @@ class _StatefulCounterState extends State<_StatefulCounter> {
       child: Text('${widget.label}: $_count'),
     );
   }
+}
+
+/// Counts inherited notifications and records the most recently resolved value.
+final class _DependencyCounter {
+  int changes = 0;
+  int builds = 0;
+  Object? value;
+}
+
+/// Calls [read] from build while keeping the element mounted across resizes.
+class _DependencyProbe extends StatefulWidget {
+  const _DependencyProbe({
+    super.key,
+    required this.counter,
+    required this.read,
+  });
+
+  final _DependencyCounter counter;
+  final Object? Function(BuildContext) read;
+
+  @override
+  State<_DependencyProbe> createState() => _DependencyProbeState();
+}
+
+class _DependencyProbeState extends State<_DependencyProbe> {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    widget.counter.changes++;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    widget.counter.builds++;
+    widget.counter.value = widget.read(context);
+    return const SizedBox();
+  }
+}
+
+/// Updates only the constraints while reusing the exact same [child] instance.
+class _WindowHarness extends StatefulWidget {
+  const _WindowHarness({
+    super.key,
+    required this.width,
+    required this.height,
+    required this.child,
+  }) : breakpoints = ResponsiveWindowBreakpoints.material3;
+
+  final double width;
+  final double height;
+  final Widget child;
+  final ResponsiveWindowBreakpoints breakpoints;
+
+  @override
+  State<_WindowHarness> createState() => _WindowHarnessState();
+}
+
+class _WindowHarnessState extends State<_WindowHarness> {
+  late double _width = widget.width;
+  late double _height = widget.height;
+  late ResponsiveWindowBreakpoints _breakpoints = widget.breakpoints;
+
+  void update({
+    double? width,
+    double? height,
+    ResponsiveWindowBreakpoints? breakpoints,
+  }) {
+    setState(() {
+      _width = width ?? _width;
+      _height = height ?? _height;
+      _breakpoints = breakpoints ?? _breakpoints;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Center(
+        child: SizedBox(
+          width: _width,
+          height: _height,
+          child: ResponsiveWindow(
+            breakpoints: _breakpoints,
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> _pumpHarness(
+  WidgetTester tester, {
+  required GlobalKey<_WindowHarnessState> key,
+  required double width,
+  required double height,
+  required Widget child,
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(2400, 1800);
+
+  addTearDown(() {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+
+  await tester.pumpWidget(
+    _WindowHarness(
+      key: key,
+      width: width,
+      height: height,
+      child: child,
+    ),
+  );
 }

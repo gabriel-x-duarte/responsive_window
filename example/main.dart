@@ -46,7 +46,8 @@ class _HomePageState extends State<HomePage> {
       ),
       body: SafeArea(
         child: ResponsiveWindowBuilder.animated(
-          // This animates only when the resolved responsive builder changes.
+          // This animates when the category that supplies the selected builder
+          // changes after fallback resolution.
           compact: (context, windowData) {
             return _BottomNavigationLayout(
               selectedIndex: _selectedIndex,
@@ -301,7 +302,7 @@ class _WindowDataCardPage extends StatelessWidget {
       compact: EdgeInsets.all(24),
       medium: EdgeInsets.all(36),
       expanded: EdgeInsets.all(48),
-    ).resolveWith(windowData);
+    ).resolveFor(windowData.category);
 
     final EdgeInsetsGeometry cardPadding = windowData.isAtLeast(
       ResponsiveWindowCategory.expanded,
