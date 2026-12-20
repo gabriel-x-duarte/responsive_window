@@ -158,7 +158,8 @@ final class ResponsiveWindowBreakpoints {
     return ResponsiveWindowCategory.extraLarge;
   }
 
-  // Each upper bound is also the next category's inclusive lower bound.
+  // Interpolation starts at width zero for compact. Each later category
+  // starts at the previous category's upper bound.
   double _lowerBoundFor(ResponsiveWindowCategory category) {
     return switch (category) {
       ResponsiveWindowCategory.compact => 0.0,
@@ -338,32 +339,44 @@ final class ResponsiveWindowData {
   }
 }
 
-// A read without a dependency observes all window data.
+// Identifies which changes in window data should notify a dependent widget.
 enum _WindowDependency { category, aspect, interpolation }
 
+// Provides window data to descendant widgets and tracks what each one reads.
+// For example, a widget that displays the width needs updates as the window
+// resizes. A widget that reads only the category receives an update from
+// this provider when the width or breakpoints change that category.
 class _ResponsiveWindowProvider extends InheritedModel<_WindowDependency> {
   const _ResponsiveWindowProvider({
     required this.windowData,
     required super.child,
   });
 
+  // The dimensions and breakpoints used for every lookup in this scope.
   final ResponsiveWindowData windowData;
 
+  // Returns the nearest provider, or null if the context has no scope.
   static _ResponsiveWindowProvider? maybeOf(
     BuildContext context, {
     _WindowDependency? dependency,
   }) {
     return InheritedModel.inheritFrom<_ResponsiveWindowProvider>(
       context,
+      // InheritedModel uses null to subscribe to all changes in this scope.
       aspect: dependency,
     );
   }
 
+  // Compare the data by value. Recreating equivalent breakpoints alone
+  // should not notify any widget.
   @override
   bool updateShouldNotify(_ResponsiveWindowProvider oldWidget) {
     return windowData != oldWidget.windowData;
   }
 
+  // A widget can read both category and aspect. A change to either
+  // should notify it. Interpolation depends on width and breakpoints,
+  // so a widget that only interpolates can ignore height changes.
   @override
   bool updateShouldNotifyDependent(
     _ResponsiveWindowProvider oldWidget,
@@ -425,14 +438,14 @@ class ResponsiveWindow extends StatelessWidget {
   /// The width breakpoints used to classify the available window width.
   final ResponsiveWindowBreakpoints breakpoints;
 
-  /// Returns the nearest [ResponsiveWindowData] from the widget tree, if any.
+  /// Returns the data from the nearest [ResponsiveWindow], or null if absent.
   ///
   /// This method establishes a dependency on all responsive window data.
   static ResponsiveWindowData? maybeOf(BuildContext context) {
     return _ResponsiveWindowProvider.maybeOf(context)?.windowData;
   }
 
-  /// Returns the nearest [ResponsiveWindowData] from the widget tree.
+  /// Returns the data from the nearest [ResponsiveWindow].
   ///
   /// This method establishes a dependency on all responsive window data.
   ///
@@ -448,7 +461,8 @@ class ResponsiveWindow extends StatelessWidget {
     return windowData;
   }
 
-  /// Returns the nearest [ResponsiveWindowCategory] from the widget tree, if any.
+  /// Returns the width category of the nearest [ResponsiveWindow],
+  /// or null if there is no such ancestor.
   ///
   /// This method establishes a dependency only on the responsive category.
   static ResponsiveWindowCategory? maybeCategoryOf(BuildContext context) {
@@ -458,7 +472,7 @@ class ResponsiveWindow extends StatelessWidget {
     )?.windowData.category;
   }
 
-  /// Returns the nearest [ResponsiveWindowCategory] from the widget tree.
+  /// Returns the width category of the nearest [ResponsiveWindow].
   ///
   /// This method establishes a dependency only on the responsive category.
   ///
@@ -474,7 +488,8 @@ class ResponsiveWindow extends StatelessWidget {
     return category;
   }
 
-  /// Returns the nearest [ResponsiveWindowAspect] from the widget tree, if any.
+  /// Returns the geometric aspect of the nearest [ResponsiveWindow],
+  /// or null if there is no such ancestor.
   ///
   /// This method establishes a dependency only on the geometric aspect.
   static ResponsiveWindowAspect? maybeAspectOf(BuildContext context) {
@@ -484,7 +499,7 @@ class ResponsiveWindow extends StatelessWidget {
     )?.windowData.aspect;
   }
 
-  /// Returns the nearest [ResponsiveWindowAspect] from the widget tree.
+  /// Returns the geometric aspect of the nearest [ResponsiveWindow].
   ///
   /// This method establishes a dependency only on the geometric aspect.
   ///
@@ -500,6 +515,7 @@ class ResponsiveWindow extends StatelessWidget {
     return aspect;
   }
 
+  // All required lookups report the same error when the scope is missing.
   static FlutterError _missingResponsiveWindowError() {
     return FlutterError(
       'No ResponsiveWindow found in context.\n'
@@ -578,6 +594,8 @@ final class ResponsiveWindowValue<T> {
   /// Resolves the value using the current [ResponsiveWindowCategory] in [context].
   ///
   /// This method establishes a dependency only on the responsive category.
+  ///
+  /// Throws a [FlutterError] if there is no [ResponsiveWindow] ancestor.
   T resolve(BuildContext context) {
     return resolveFor(ResponsiveWindow.categoryOf(context));
   }
@@ -605,6 +623,9 @@ final class ResponsiveWindowValue<T> {
     };
   }
 
+  // Search from the current category down to the closest configured value.
+  // Keep track of which category supplied it so animated layouts can use
+  // the same key while falling back to the same builder.
   _ResponsiveWindowValueEntry<T> _resolveEntry(
     ResponsiveWindowCategory category,
   ) {
@@ -628,20 +649,26 @@ final class ResponsiveWindowValue<T> {
   }
 }
 
+// Pairs a resolved value with the category that supplied it. For example,
+// a medium window can use the compact entry if medium was omitted.
 final class _ResponsiveWindowValueEntry<T> {
   const _ResponsiveWindowValueEntry({
     required this.category,
     required this.value,
   });
 
+  // Animated layouts use this category as their key.
   final ResponsiveWindowCategory category;
+
+  // The selected value, which may be null when T is nullable.
   final T value;
 }
 
-/// Linear interpolation between explicitly configured numeric values.
+/// Calculates numeric values that change gradually with the window width.
 ///
-/// Each value belongs to the lower width boundary of its category.
-/// The compact reference width is zero. Omitted categories are skipped.
+/// Values are interpolated linearly between the starting widths of the
+/// configured categories. The compact reference width is zero.
+/// Omitted categories are skipped.
 ///
 /// Equal values at consecutive reference points keep the interval constant.
 /// Beyond the last configured point, the result stays at the last value.
@@ -702,6 +729,7 @@ extension ResponsiveWindowNumericValue<T extends num>
       final category = categories[i];
       final T? value = _valueFor(category);
 
+      // An omitted category adds no point to the interpolation interval.
       if (value == null) continue;
 
       final double endWidth = windowData.breakpoints._lowerBoundFor(category);
@@ -712,6 +740,8 @@ extension ResponsiveWindowNumericValue<T extends num>
       if (width < endWidth) {
         if (startValue == endValue) return startValue;
 
+        // Use the fraction of the width interval covered so far to blend
+        // the two values. At the midpoint, each contributes half.
         final double t = (width - startWidth) / (endWidth - startWidth);
         return startValue * (1.0 - t) + endValue * t;
       }
@@ -725,6 +755,10 @@ extension ResponsiveWindowNumericValue<T extends num>
 }
 
 /// Builds a widget using the current [ResponsiveWindowData].
+///
+/// When a smaller category supplies the builder, `windowData` still describes
+/// the current window. For example, the compact builder can receive a medium
+/// window's dimensions and category.
 typedef ResponsiveWindowWidgetBuilder = Widget Function(
   BuildContext context,
   ResponsiveWindowData windowData,
@@ -809,11 +843,20 @@ class ResponsiveWindowBuilder extends StatelessWidget {
   /// The builder used for extra-large widths.
   final ResponsiveWindowWidgetBuilder? extraLarge;
 
+  // Only the animated constructor wraps the selected layout in a switcher.
   final bool _animated;
+
+  // The incoming duration is set for animated layouts. A null reverse
+  // duration lets the outgoing layout use the same duration.
   final Duration? _duration;
   final Duration? _reverseDuration;
+
+  // The incoming and outgoing layouts can use different easing curves.
   final Curve _switchInCurve;
   final Curve _switchOutCurve;
+
+  // The animated constructor supplies both builders, using the switcher's
+  // defaults unless the caller provides a custom transition or layout.
   final AnimatedSwitcherTransitionBuilder? _transitionBuilder;
   final AnimatedSwitcherLayoutBuilder? _layoutBuilder;
 
@@ -830,6 +873,8 @@ class ResponsiveWindowBuilder extends StatelessWidget {
       extraLarge: extraLarge,
     )._resolveEntry(windowData.category);
 
+    // A fallback changes which callback runs. The data passed to it
+    // still describes the current window.
     final Widget child = entry.value(context, windowData);
 
     if (!_animated) {
@@ -843,6 +888,7 @@ class ResponsiveWindowBuilder extends StatelessWidget {
       switchOutCurve: _switchOutCurve,
       transitionBuilder: _transitionBuilder!,
       layoutBuilder: _layoutBuilder!,
+      // Keep the same key when a resize still selects the same fallback.
       child: KeyedSubtree(
         key: ValueKey<ResponsiveWindowCategory>(entry.category),
         child: child,
@@ -854,21 +900,23 @@ class ResponsiveWindowBuilder extends StatelessWidget {
 /// Convenience extension for accessing responsive window information
 /// from a [BuildContext].
 extension BuildContextResponsiveWindow on BuildContext {
-  /// Returns the nearest [ResponsiveWindowData].
+  /// Returns the data from the nearest [ResponsiveWindow].
   ///
   /// This getter establishes a dependency on all responsive window data.
   ///
   /// ```dart
   /// final Size size = context.windowData.size;
   /// ```
+  ///
+  /// Throws a [FlutterError] if there is no [ResponsiveWindow] ancestor.
   ResponsiveWindowData get windowData => ResponsiveWindow.of(this);
 
-  /// Returns the nearest [ResponsiveWindowData], if any.
+  /// Returns the data from the nearest [ResponsiveWindow], or null if absent.
   ///
   /// This getter establishes a dependency on all responsive window data.
   ResponsiveWindowData? get maybeWindowData => ResponsiveWindow.maybeOf(this);
 
-  /// Returns the nearest [ResponsiveWindowCategory].
+  /// Returns the width category of the nearest [ResponsiveWindow].
   ///
   /// This getter establishes a dependency only on the responsive category.
   ///
@@ -877,21 +925,27 @@ extension BuildContextResponsiveWindow on BuildContext {
   ///   ResponsiveWindowCategory.expanded,
   /// );
   /// ```
+  ///
+  /// Throws a [FlutterError] if there is no [ResponsiveWindow] ancestor.
   ResponsiveWindowCategory get windowCategory =>
       ResponsiveWindow.categoryOf(this);
 
-  /// Returns the nearest [ResponsiveWindowCategory], if any.
+  /// Returns the width category of the nearest [ResponsiveWindow],
+  /// or null if there is no such ancestor.
   ///
   /// This getter establishes a dependency only on the responsive category.
   ResponsiveWindowCategory? get maybeWindowCategory =>
       ResponsiveWindow.maybeCategoryOf(this);
 
-  /// Returns the nearest [ResponsiveWindowAspect].
+  /// Returns the geometric aspect of the nearest [ResponsiveWindow].
   ///
   /// This getter establishes a dependency only on the geometric aspect.
+  ///
+  /// Throws a [FlutterError] if there is no [ResponsiveWindow] ancestor.
   ResponsiveWindowAspect get windowAspect => ResponsiveWindow.aspectOf(this);
 
-  /// Returns the nearest [ResponsiveWindowAspect], if any.
+  /// Returns the geometric aspect of the nearest [ResponsiveWindow],
+  /// or null if there is no such ancestor.
   ///
   /// This getter establishes a dependency only on the geometric aspect.
   ResponsiveWindowAspect? get maybeWindowAspect =>

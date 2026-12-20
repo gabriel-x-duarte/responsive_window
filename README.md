@@ -14,6 +14,13 @@ adjust them gradually as the available width changes.
 
 Upgrading from 2.x? See [Migrating from 2.x to 3.0.0](#migrating-from-2x-to-300).
 
+[Getting started](#getting-started) · [Usage](#usage) ·
+[Values](#resolve-responsive-values) · [Interpolation](#interpolate-responsive-values) ·
+[Builders](#build-responsive-widgets) · [Custom breakpoints](#custom-breakpoints) ·
+[Selective updates](#selective-responsive-dependencies) ·
+[Advanced usage](#advanced-usage) · [Local scopes](#advanced-scope-usage) ·
+[FAQ](#faq)
+
 ## Features
 
 - App-level responsive window scope for Flutter apps
@@ -24,17 +31,11 @@ Upgrading from 2.x? See [Migrating from 2.x to 3.0.0](#migrating-from-2x-to-300)
 - Provides breakpoint configuration through `ResponsiveWindowBreakpoints`
 - Provides geometric aspect helpers with `landscape`, `portrait`, and `square`
 - Supports selective dependencies on responsive category and aspect
-- Tracks width and breakpoint changes for numeric interpolation
-- Avoids unnecessary inherited dependency notifications with Flutter's `InheritedModel`
 - Provides optional accessors when a responsive window scope may not exist
-- Resolves responsive values with breakpoint fallbacks
-- Resolves values directly from `ResponsiveWindowData` or a `ResponsiveWindowCategory`
-- Interpolates numeric values linearly between configured width categories
-- Supports numeric interpolation with default or custom breakpoints
 - Compares responsive categories with `isAtLeast`, `isAtMost`, and `isBetween`
+- Resolves responsive values with breakpoint fallbacks
+- Interpolates numeric values linearly between configured width categories
 - Builds responsive widgets with optional animated transitions
-- Animates when the category that supplies the builder changes after fallback
-- Supports custom animation durations, curves, transitions, and layouts
 - Supports nested responsive window scopes for advanced layouts
 - Uses Flutter widgets only, with no dependency on Material widgets
 - Does not configure native desktop windows
@@ -61,20 +62,33 @@ A wide tablet or desktop window can be classified as `expanded`, `large`, or
 
 All widths are measured in Flutter logical pixels.
 
-For [numeric interpolation](#interpolate-responsive-values), each configured
-value applies at the lower boundary of its category. The reference width for
-`compact` is `0`.
+At exactly `600` logical pixels, the window enters `medium`. At `840`, it
+enters `expanded`. Each breakpoint marks the end of one range and the
+start of the next.
 
 The default values are also available as
 `ResponsiveWindowBreakpoints.material3` when you want to pass them explicitly.
 
 Reference: [Material Design 3 breakpoints](https://m3.material.io/foundations/layout/breakpoints/overview).
 
-## Usage
+## Getting Started
+
+Add the package to your Flutter app from the project directory.
+
+```sh
+flutter pub add responsive_window
+```
 
 #### Wrap your app
 
-Place `ResponsiveWindow` above your root app widget.
+Place `ResponsiveWindow` above your root app widget, usually `MaterialApp`,
+`CupertinoApp`, or `WidgetsApp`. This gives the widgets below it access to
+the available width and height. We call this part of the tree a responsive
+window scope.
+
+Try this complete example in `lib/main.dart`. It shows the current width,
+height, and width category. Resize the window or rotate the device to see
+which values change.
 
 ```dart
 import 'package:flutter/material.dart';
@@ -89,23 +103,6 @@ void main() {
     ),
   );
 }
-```
-
-`ResponsiveWindow` should usually wrap `MaterialApp`, `CupertinoApp`, or
-`WidgetsApp`.
-
-This creates a responsive window scope that can be accessed by widgets below it.
-
-The examples below use application widgets such as `CompactLayout` and
-`ProductGrid`. Replace them with the corresponding widgets in your app.
-
-#### Read window data
-
-Use `context.windowData` to read the current responsive window data.
-
-```dart
-import 'package:flutter/widgets.dart';
-import 'package:responsive_window/responsive_window.dart';
 
 class HomePage extends StatelessWidget {
   const HomePage({super.key});
@@ -114,50 +111,38 @@ class HomePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final ResponsiveWindowData windowData = context.windowData;
 
-    if (windowData.isCompact) {
-      return const CompactLayout();
-    }
-
-    if (windowData.isMedium) {
-      return const MediumLayout();
-    }
-
-    if (windowData.isExpanded) {
-      return const ExpandedLayout();
-    }
-
-    if (windowData.isLarge) {
-      return const LargeLayout();
-    }
-
-    return const ExtraLargeLayout();
+    return Scaffold(
+      body: Center(
+        child: Text(
+          'Width: ${windowData.width}\n'
+          'Height: ${windowData.height}\n'
+          'Category: ${windowData.category.name}',
+          textAlign: TextAlign.center,
+        ),
+      ),
+    );
   }
 }
 ```
 
-Available properties and helpers:
+Try changing the width from `590` to `610` logical pixels. The label
+changes from `compact` to `medium`. Increase it to `720` and the width
+changes again, but the category stays `medium`.
 
-- `windowData.width`
-- `windowData.height`
-- `windowData.size`
-- `windowData.breakpoints`
-- `windowData.category`
-- `windowData.aspect`
-- `windowData.compactBreakpoint`
-- `windowData.mediumBreakpoint`
-- `windowData.expandedBreakpoint`
-- `windowData.largeBreakpoint`
-- `windowData.isCompact`
-- `windowData.isMedium`
-- `windowData.isExpanded`
-- `windowData.isLarge`
-- `windowData.isExtraLarge`
-- `windowData.isLandscape`
-- `windowData.isPortrait`
-- `windowData.isSquare`
-- `windowData.isAtLeast(category)`
-- `windowData.isAtMost(category)`
-- `windowData.isBetween(minimumCategory, maximumCategory)`
+## Usage
+
+#### Read window data
+
+In the example above, `HomePage` is below `ResponsiveWindow`. Its
+`BuildContext` can therefore read the data for that scope.
+
+```dart
+final ResponsiveWindowData windowData = context.windowData;
+
+final double width = windowData.width;
+final double height = windowData.height;
+final Size size = windowData.size;
+```
 
 `windowData.size` returns the dimensions of the nearest responsive window
 scope as a Flutter `Size`. At the app level, this usually represents the
@@ -169,94 +154,106 @@ Reading `context.windowData` establishes a dependency on the complete
 This means the widget is notified when the responsive window data changes,
 including width, height, or configured breakpoints.
 
-When only the responsive category or aspect is needed, prefer the selective
-accessors described below.
+For example, a widget displaying the width should update from `900` to
+`950`. A widget that only chooses a layout based on the category can
+keep using the same layout. Flutter lets us track those needs separately.
+
+The following examples are snippets for use inside a widget's `build`
+method unless they include the method itself. They use the same imports
+as the app above. Each snippet illustrates a separate choice unless
+the instructions say to combine them.
 
 #### Use the responsive category
 
-`windowData.category` returns the current responsive category as a
-`ResponsiveWindowCategory`.
+Use `context.windowCategory` when the width category is enough to choose
+a layout. If you already have `windowData`, its `category` property gives
+you the same `ResponsiveWindowCategory`.
+
+Suppose you're building a product catalog. You want a single column on
+narrow windows, two columns on medium and expanded windows, and four
+columns on larger ones. You can express that choice with a `switch`.
 
 ```dart
-Widget build(BuildContext context) {
-  final ResponsiveWindowData windowData = context.windowData;
+final ResponsiveWindowCategory category = context.windowCategory;
 
-  switch (windowData.category) {
-    case ResponsiveWindowCategory.compact:
-      return const CompactLayout();
-
-    case ResponsiveWindowCategory.medium:
-      return const MediumLayout();
-
-    case ResponsiveWindowCategory.expanded:
-      return const ExpandedLayout();
-
-    case ResponsiveWindowCategory.large:
-      return const LargeLayout();
-
-    case ResponsiveWindowCategory.extraLarge:
-      return const ExtraLargeLayout();
-  }
-}
+final int columns = switch (category) {
+  ResponsiveWindowCategory.compact => 1,
+  ResponsiveWindowCategory.medium => 2,
+  ResponsiveWindowCategory.expanded => 2,
+  ResponsiveWindowCategory.large => 4,
+  ResponsiveWindowCategory.extraLarge => 4,
+};
 ```
 
-If you only need the responsive category, use `context.windowCategory` instead.
+At a width of `900` logical pixels, the category is `expanded`, so the
+catalog has two columns. We'll use that number in a
+[product grid](#resolve-responsive-values).
 
-```dart
-Widget build(BuildContext context) {
-  final ResponsiveWindowCategory category = context.windowCategory;
-
-  switch (category) {
-    case ResponsiveWindowCategory.compact:
-      return const CompactLayout();
-
-    case ResponsiveWindowCategory.medium:
-      return const MediumLayout();
-
-    case ResponsiveWindowCategory.expanded:
-      return const ExpandedLayout();
-
-    case ResponsiveWindowCategory.large:
-      return const LargeLayout();
-
-    case ResponsiveWindowCategory.extraLarge:
-      return const ExtraLargeLayout();
-  }
-}
-```
-
-Unlike `context.windowData`, `context.windowCategory` establishes a dependency
-only on the responsive category.
-
-For example, resizing a window from `900` to `950` logical pixels does not change
-its `expanded` category when using the default breakpoints.
+Resizing the window from `900` to `950` logical pixels keeps it in the
+`expanded` category with the default breakpoints.
 
 Widgets depending only on `context.windowCategory` are not notified by the
-responsive window provider for that change.
+nearest `ResponsiveWindow` for that change.
 
-You can also use `isAtLeast`, `isAtMost`, and `isBetween` directly on
-`ResponsiveWindowCategory`. See [Compare responsive categories](#compare-responsive-categories).
+#### Compare responsive categories
+
+Sometimes several categories share the same layout decision. For example,
+a sidebar might be useful on `expanded`, `large`, and `extraLarge` windows.
+
+If you already have the full window data, you could check each category.
+
+```dart
+final bool showSidebar =
+    windowData.isExpanded || windowData.isLarge || windowData.isExtraLarge;
+```
+
+You can express the same rule with `isAtLeast`. When you only need the
+category, read it directly from the context.
+
+```dart
+final ResponsiveWindowCategory category = context.windowCategory;
+
+final bool showSidebar = category.isAtLeast(
+  ResponsiveWindowCategory.expanded,
+);
+```
+
+Use `isAtMost` for a range starting at `compact`. For example, you might
+want smaller toolbar controls on `compact` and `medium` windows.
+
+```dart
+final bool useCompactControls = context.windowCategory.isAtMost(
+  ResponsiveWindowCategory.medium,
+);
+```
+
+Use `isBetween` when the range has both a lower and an upper limit.
+For example, show two panes on `medium`, `expanded`, and `large` windows.
+
+```dart
+final bool showTwoPanes = context.windowCategory.isBetween(
+  ResponsiveWindowCategory.medium,
+  ResponsiveWindowCategory.large,
+);
+```
+
+All three methods include their endpoints. If the two limits of
+`isBetween` are equal, only that category matches. If the minimum is
+larger than the maximum, `isBetween` returns `false`.
+
+You can also call these methods on `ResponsiveWindowData`. For example,
+`windowData.isAtLeast(ResponsiveWindowCategory.expanded)` uses the category
+of the data you already have. Custom breakpoints keep the same category order.
 
 #### Use the window aspect
 
-`windowData.aspect` returns the current geometric aspect as a
-`ResponsiveWindowAspect`.
+Two windows with the same width can have different shapes. For example,
+a `900 × 500` window is wider than it is tall, while a `900 × 1000` window
+is taller than it is wide. Both are `expanded`.
 
-```dart
-Widget build(BuildContext context) {
-  final ResponsiveWindowData windowData = context.windowData;
-
-  if (windowData.isLandscape) {
-    return const LandscapeLayout();
-  }
-
-  if (windowData.isPortrait) {
-    return const PortraitLayout();
-  }
-
-  return const SquareLayout();
-}
-```
+Use `context.windowAspect` to read the shape of the available area as a
+`ResponsiveWindowAspect`. If you already have `windowData`, use its `aspect`
+property or the `isLandscape`, `isPortrait`, and `isSquare` helpers.
 
 The aspect is calculated from the current responsive window scope:
 
@@ -266,22 +263,28 @@ The aspect is calculated from the current responsive window scope:
 
 It does not identify the physical device orientation.
 
-If you only need the geometric aspect, use `context.windowAspect` instead.
+For example, you can place two items side by side in a landscape window
+and stack them vertically in portrait and square windows.
 
 ```dart
 Widget build(BuildContext context) {
   final ResponsiveWindowAspect aspect = context.windowAspect;
 
-  switch (aspect) {
-    case ResponsiveWindowAspect.landscape:
-      return const LandscapeLayout();
-
-    case ResponsiveWindowAspect.portrait:
-      return const PortraitLayout();
-
-    case ResponsiveWindowAspect.square:
-      return const SquareLayout();
-  }
+  return Scaffold(
+    body: Center(
+      child: Flex(
+        mainAxisSize: MainAxisSize.min,
+        direction: aspect == ResponsiveWindowAspect.landscape
+            ? Axis.horizontal
+            : Axis.vertical,
+        children: const [
+          Text('Item 1'),
+          SizedBox.square(dimension: 12),
+          Text('Item 2'),
+        ],
+      ),
+    ),
+  );
 }
 ```
 
@@ -291,191 +294,7 @@ For example, changing a window from `900 × 500` to `900 × 700` logical pixels
 does not change its `landscape` aspect.
 
 Widgets depending only on `context.windowAspect` are not notified by the
-responsive window provider for that change.
-
-#### Selective responsive dependencies
-
-`ResponsiveWindow` uses Flutter's `InheritedModel` internally to support
-selective dependencies.
-
-This allows widgets to depend only on the responsive information they actually
-need, instead of depending on the entire window data object.
-
-The three context accessors track different parts of the window data.
-
-| Accessor | Dependency | Notified by the provider when |
-|---|---|---|
-| `context.windowData` | Complete window data | Window data changes |
-| `context.windowCategory` | Responsive category | Category changes |
-| `context.windowAspect` | Geometric aspect | Aspect changes |
-
-For example, consider a widget that only needs to know whether the current
-window is at least `expanded`.
-
-Instead of:
-
-```dart
-Widget build(BuildContext context) {
-  final ResponsiveWindowData windowData = context.windowData;
-
-  final bool showSidebar = windowData.isAtLeast(
-    ResponsiveWindowCategory.expanded,
-  );
-
-  return SidebarContainer(
-    showSidebar: showSidebar,
-  );
-}
-```
-
-You can use:
-
-```dart
-Widget build(BuildContext context) {
-  final ResponsiveWindowCategory category = context.windowCategory;
-
-  final bool showSidebar = category.isAtLeast(
-    ResponsiveWindowCategory.expanded,
-  );
-
-  return SidebarContainer(
-    showSidebar: showSidebar,
-  );
-}
-```
-
-The second example depends only on the category.
-
-A width change within the same category does not notify this consumer through
-the responsive window provider.
-
-Similarly, a widget that only needs the current aspect should use:
-
-```dart
-final ResponsiveWindowAspect aspect = context.windowAspect;
-```
-
-Instead of:
-
-```dart
-final ResponsiveWindowAspect aspect = context.windowData.aspect;
-```
-
-A widget can also depend on both category and aspect:
-
-```dart
-Widget build(BuildContext context) {
-  final ResponsiveWindowCategory category = context.windowCategory;
-  final ResponsiveWindowAspect aspect = context.windowAspect;
-
-  final bool useWideLayout =
-      category.isAtLeast(ResponsiveWindowCategory.expanded) &&
-      aspect == ResponsiveWindowAspect.landscape;
-
-  return ContentLayout(
-    wide: useWideLayout,
-  );
-}
-```
-
-In this case, the widget is notified when either the responsive category
-or the geometric aspect changes.
-
-If the same widget also accesses `context.windowData`, it establishes a
-dependency on the complete window data.
-
-Flutter accumulates these dependencies for each element. If an element
-reads `context.windowData` and later reads only `context.windowCategory`,
-the earlier complete dependency can remain active while the element stays
-attached to the same provider. To isolate a selective read, perform it in
-a separate child widget using that child's own context.
-
-**Important:** Selective dependencies control notifications from the
-`ResponsiveWindow` provider. They do not prevent widgets from rebuilding
-for other reasons, such as parent rebuilds, local `setState` calls, or changes
-to other inherited dependencies.
-
-Use these accessors according to the information each widget needs:
-
-- `windowData` when width, height, size, or breakpoints are required.
-- `windowCategory` when only the width category is required.
-- `windowAspect` when only the geometric aspect is required.
-- `windowCategory` and `windowAspect` together when you need both classifications
-  and can make the layout decision without reading the exact dimensions.
-
-The same distinction applies when resolving values or building responsive
-layouts. The following table shows which dependency each operation adds.
-
-| Operation | Dependency on the nearest responsive scope |
-|---|---|
-| `resolve(context)` | Responsive category |
-| `resolveWith(windowData)` | None added by the method |
-| `resolveFor(category)` | None added by the method |
-| `interpolate(context)` | Width and breakpoints |
-| `interpolateWith(windowData)` | None added by the method |
-| `ResponsiveWindowBuilder` | Complete window data |
-| `ResponsiveWindowBuilder.animated` | Complete window data |
-
-For example, `value.resolveFor(context.windowCategory)` reads the category
-through the getter. The getter establishes the selective dependency.
-Passing a category you already have to `resolveFor` requires no additional
-lookup.
-
-#### Access responsive data without a guaranteed scope
-
-When a `ResponsiveWindow` ancestor may not exist, use an optional accessor.
-
-```dart
-Widget build(BuildContext context) {
-  final ResponsiveWindowData? windowData = context.maybeWindowData;
-
-  if (windowData == null) {
-    return const DefaultLayout();
-  }
-
-  return Text('Window width: ${windowData.width}');
-}
-```
-
-You can also read the category or aspect optionally:
-
-```dart
-final ResponsiveWindowCategory? category = context.maybeWindowCategory;
-
-final ResponsiveWindowAspect? aspect = context.maybeWindowAspect;
-```
-
-All optional accessors return `null` when no `ResponsiveWindow` ancestor exists.
-
-Required accessors throw a `FlutterError` when the scope is missing:
-
-```dart
-final ResponsiveWindowData windowData = context.windowData;
-
-final ResponsiveWindowCategory category = context.windowCategory;
-
-final ResponsiveWindowAspect aspect = context.windowAspect;
-```
-
-The same functionality is available through the static API:
-
-| BuildContext accessor | Static API |
-|---|---|
-| `context.windowData` | `ResponsiveWindow.of(context)` |
-| `context.maybeWindowData` | `ResponsiveWindow.maybeOf(context)` |
-| `context.windowCategory` | `ResponsiveWindow.categoryOf(context)` |
-| `context.maybeWindowCategory` | `ResponsiveWindow.maybeCategoryOf(context)` |
-| `context.windowAspect` | `ResponsiveWindow.aspectOf(context)` |
-| `context.maybeWindowAspect` | `ResponsiveWindow.maybeAspectOf(context)` |
-
-The static and extension APIs establish the same corresponding dependencies.
-
-Both APIs always use the nearest `ResponsiveWindow` ancestor.
-
-`resolve(context)` and `interpolate(context)` also require a responsive
-scope. If the scope is optional, you can check the corresponding nullable
-accessor first and pass the result to `resolveFor` or `interpolateWith`
-when it is available.
+nearest `ResponsiveWindow` for that change.
 
 #### Resolve responsive values
 
@@ -484,6 +303,14 @@ category.
 
 This is useful when layout values should react to the current window size, such
 as padding, spacing, column count, or maximum content width.
+
+Let's build the product grid from the category example. The column count
+changes at `600` and `1200` logical pixels. Instead of listing all five
+categories in a `switch`, you can specify the starting count and the
+categories where it changes. You can choose the padding independently.
+
+To try this in the first example, replace `HomePage.build` with the method
+below.
 
 ```dart
 Widget build(BuildContext context) {
@@ -499,12 +326,37 @@ Widget build(BuildContext context) {
     large: 4,
   ).resolve(context);
 
-  return Padding(
-    padding: EdgeInsets.all(padding),
-    child: ProductGrid(columns: columns),
+  return Scaffold(
+    body: GridView.count(
+      crossAxisCount: columns,
+      padding: EdgeInsets.all(padding),
+      crossAxisSpacing: 12,
+      mainAxisSpacing: 12,
+      children: List.generate(
+        12,
+        (index) => Card(
+          child: Center(child: Text('Product ${index + 1}')),
+        ),
+      ),
+    ),
   );
 }
 ```
+
+At `900` logical pixels, the window is `expanded`. The padding is `24`,
+but which column count should the grid use? There is no `expanded` entry
+for `columns`, so it uses the nearest smaller category with a value.
+That category is `medium`, which gives the grid two columns.
+
+This is how **fallback** works. The two settings are resolved independently.
+
+| Category | Columns | Padding |
+|---|---:|---:|
+| `compact` | 1 | 16 |
+| `medium` | 2 | 16 |
+| `expanded` | 2 | 24 |
+| `large` | 4 | 32 |
+| `extraLarge` | 4 | 32 |
 
 `compact` is required and works as the base fallback.
 
@@ -516,6 +368,41 @@ category:
 - `expanded` uses `expanded`, `medium`, or `compact`
 - `large` uses `large`, `expanded`, `medium`, or `compact`
 - `extraLarge` uses `extraLarge`, `large`, `expanded`, `medium`, or `compact`
+
+**Choosing a resolution method**
+
+Use `resolve(context)` to read the current category from the nearest
+`ResponsiveWindow`. If the width changes within the same category, this
+call alone does not cause the scope to notify the widget.
+
+The same rule can be used with data you already have. First, give the
+column configuration a name.
+
+```dart
+const columnCount = ResponsiveWindowValue<int>(
+  compact: 1,
+  medium: 2,
+  large: 4,
+);
+```
+
+Choose the call that matches what you have available.
+
+| What you have | How to get the column count |
+|---|---|
+| A widget's `BuildContext` | `columnCount.resolve(context)` |
+| A `ResponsiveWindowData` instance | `columnCount.resolveWith(windowData)` |
+| A `ResponsiveWindowCategory` | `columnCount.resolveFor(category)` |
+
+The last two methods use only the argument you pass. For example,
+`columnCount.resolveFor(ResponsiveWindowCategory.expanded)` returns `2`
+even outside a widget tree.
+
+If you only have a context and need the column count, use `resolve(context)`.
+Calling `resolveWith(context.windowData)` would first read all window data
+and make the widget depend on width, height, and breakpoints.
+
+**Optional values**
 
 Optional values that are `null` are treated as not configured, so resolution
 continues to the nearest smaller configured category.
@@ -535,120 +422,40 @@ const label = ResponsiveWindowValue<String?>(
 In this example, both `compact` and `medium` resolve to `null`. Starting at
 `expanded`, the label is `'Details'`.
 
-The `resolve(context)` method automatically reads the current responsive
-category from the widget tree.
+**Choosing a widget**
 
-It establishes a selective dependency on the responsive category, not on the
-complete window data.
-
-For example, when a window changes width without changing category, this
-dependency does not cause a notification from the responsive window provider.
-
-If you already have a `ResponsiveWindowData` instance, you can pass it directly
-to `resolveWith`. The method uses the category determined by that instance's
-width and breakpoints.
+For a small change, such as adding more detail to a button label when
+space allows, you can use `ResponsiveWindowValue<Widget>`.
 
 ```dart
-final ResponsiveWindowData windowData = context.windowData;
-
-final double padding = const ResponsiveWindowValue<double>(
-  compact: 16,
-  expanded: 24,
-).resolveWith(windowData);
+final Widget label = const ResponsiveWindowValue<Widget>(
+  compact: Text('Add'),
+  expanded: Text('Add to cart'),
+).resolve(context);
 ```
 
-This is especially useful inside a `ResponsiveWindowBuilder`, where the
-callback already receives the current window data.
-
-If you already have a `ResponsiveWindowCategory`, use `resolveFor`.
-
-```dart
-final ResponsiveWindowCategory category = context.windowCategory;
-
-final double padding = const ResponsiveWindowValue<double>(
-  compact: 16,
-  expanded: 24,
-).resolveFor(category);
-```
-
-`resolveFor` accepts a `ResponsiveWindowCategory` and does not access the
-widget tree itself.
-
-This is useful when the category is already available or when resolution
-needs to happen outside a widget build method.
-
-```dart
-final int columns = const ResponsiveWindowValue<int>(
-  compact: 1,
-  medium: 2,
-  expanded: 3,
-  large: 4,
-).resolveFor(ResponsiveWindowCategory.expanded);
-```
-
-In this example, `columns` resolves to `3` without requiring a `BuildContext`
-or a `ResponsiveWindow` ancestor.
-
-**Dependencies**
-
-Neither `resolveWith` nor `resolveFor` establishes an inherited dependency
-by itself. If the category comes from `context.windowCategory`, that accessor
-establishes the selective dependency. If the data comes from
-`context.windowData`, that accessor establishes a dependency on the complete
-window data.
-
-Passing `context.windowData.category` to `resolveFor` still reads the
-complete data. Use `resolve(context)` or `resolveFor(context.windowCategory)`
-when you only need the category.
-
-You can also use `ResponsiveWindowValue<Widget>` when you need to switch
-between widgets.
-
-```dart
-Widget build(BuildContext context) {
-  final Widget navigation = const ResponsiveWindowValue<Widget>(
-    compact: AppBottomNavigation(),
-    expanded: AppNavigationRail(),
-  ).resolve(context);
-
-  return Scaffold(
-    body: ContentWithNavigation(
-      navigation: navigation,
-    ),
-  );
-}
-```
-
-For small local widget choices, `ResponsiveWindowValue<Widget>` is usually
-enough. For larger layout changes, prefer `ResponsiveWindowBuilder`.
+For larger layout changes, see [Build responsive widgets](#build-responsive-widgets).
 
 #### Interpolate responsive values
 
-In the `ProductGrid` example above, the number of columns changes at
-specific breakpoints. The grid keeps the same number of columns until
-there is enough space for the next layout.
+The product grid changes its column count in steps. Between widths `600`
+and `840`, for instance, it keeps two columns. What if you want the space
+around those columns to grow gradually?
 
-Padding can behave differently. You may want the space around the grid to
-increase gradually as the window gets wider, even while the number of
-columns stays the same.
-
-Use `interpolate(context)` to calculate a numeric value based on the
-available width.
+Go back to the [product grid](#resolve-responsive-values). Keep the
+column calculation and the `GridView.count`. Replace just the `padding`
+declaration with the following code.
 
 ```dart
-Widget build(BuildContext context) {
-  final double padding = const ResponsiveWindowValue<double>(
-    compact: 12,
-    medium: 16,
-    expanded: 24,
-  ).interpolate(context);
-
-  return Padding(
-    padding: EdgeInsets.all(padding),
-    child: const Content(),
-  );
-}
+final double padding = const ResponsiveWindowValue<double>(
+  compact: 12,
+  medium: 16,
+  expanded: 24,
+).interpolate(context);
 ```
+
+Try resizing from `660` to `780` logical pixels. The padding grows from
+`18` to `22` while the grid keeps two columns.
 
 You can use the same approach for spacing, corner radii, icon sizes, font
 sizes, or other dimensions that should change gradually.
@@ -714,6 +521,15 @@ is therefore halfway between `16` and `24`.
 At width `1089`, the padding is still `24`. Since `expanded` is the last
 category with a configured value, there is no further change in padding
 as the window grows.
+
+Interpolation calculates a value for the current width. If the width jumps
+from `600` to `840` in a single frame, the padding in this example
+changes from `16` to `24` in that frame. Interpolation does not start a
+timed animation.
+
+If you want to switch between entire layouts, you can continue with
+[Build responsive widgets](#build-responsive-widgets). The rest of this
+section explains the calculation and how to control the intervals.
 
 **How the intermediate value is calculated**
 
@@ -831,31 +647,9 @@ A category alone is insufficient for interpolation. For example, widths
 `700` and `780` both belong to `medium`, but the padding at those widths
 is approximately `19.33` and `22`, respectively.
 
-**Dependencies and updates**
-
-`interpolate(context)` observes the width and breakpoints of the nearest
-`ResponsiveWindow`. A widget using it can be notified as the width changes
-within the same category. Changing the breakpoints can also change the
-result at a fixed width.
-
-For example, consider the original configuration with `compact: 12`,
-`medium: 16`, and `expanded: 24`. Resizing from `720 × 500` to `720 × 1000`
-changes the window aspect. A widget that only calls
-`spacing.interpolate(context)` keeps its padding of `20` and receives no
-notification for this change. If the same widget also reads
-`context.windowAspect`, that dependency triggers a notification.
-
-The scope compares the width and the breakpoint configuration. A change
-to either can notify the widget even when the result stays constant, for
-example beyond the last configured point.
-
-`interpolateWith(windowData)` does not establish an inherited dependency.
-Any dependency comes from how you obtained `windowData`.
-
-Interpolation calculates a value for the current width. If the width jumps
-from `600` to `840` in a single frame, the padding in the first example
-changes from `16` to `24` in that frame. Interpolation does not start a
-timed animation.
+`interpolate(context)` observes width and breakpoints. A change in height
+alone cannot change the result. See [Responsive dependencies](#selective-responsive-dependencies)
+for details about updates.
 
 **Limits and invalid inputs**
 
@@ -865,168 +659,35 @@ timed animation.
 - A non-finite width or configured numeric value (`NaN` or infinity) causes
   an `ArgumentError`, even if the invalid value is outside the current interval.
 
-#### Compare responsive categories
-
-Use `isAtLeast`, `isAtMost`, and `isBetween` for simple boolean decisions
-based on the responsive category order.
-
-All three methods are available on `ResponsiveWindowData` and directly on
-`ResponsiveWindowCategory`.
-
-These helpers are useful when a behavior should apply to a range of categories
-and you would otherwise need to combine multiple boolean helpers in one
-condition.
-
-Use `isAtLeast` when a behavior should apply from a category upward.
-
-Instead of writing:
-
-```dart
-final bool showSidebar =
-    windowData.isExpanded || windowData.isLarge || windowData.isExtraLarge;
-```
-
-You can write:
-
-```dart
-final bool showSidebar = windowData.isAtLeast(
-  ResponsiveWindowCategory.expanded,
-);
-```
-
-For example, show a sidebar on `expanded`, `large`, and `extraLarge` widths:
-
-```dart
-Widget build(BuildContext context) {
-  final ResponsiveWindowData windowData = context.windowData;
-
-  final bool showSidebar = windowData.isAtLeast(
-    ResponsiveWindowCategory.expanded,
-  );
-
-  return Row(
-    children: [
-      if (showSidebar) const Sidebar(),
-      const Expanded(child: Content()),
-    ],
-  );
-}
-```
-
-Use `isAtMost` when a behavior should apply up to a category.
-
-Instead of writing:
-
-```dart
-final bool useCompactControls = windowData.isCompact || windowData.isMedium;
-```
-
-You can write:
-
-```dart
-final bool useCompactControls = windowData.isAtMost(
-  ResponsiveWindowCategory.medium,
-);
-```
-
-For example, use compact controls on `compact` and `medium` widths:
-
-```dart
-Widget build(BuildContext context) {
-  final ResponsiveWindowData windowData = context.windowData;
-
-  final bool useCompactControls = windowData.isAtMost(
-    ResponsiveWindowCategory.medium,
-  );
-
-  return Toolbar(
-    compact: useCompactControls,
-  );
-}
-```
-
-Use `isBetween` when a behavior should apply to a range of categories
-with both a lower and an upper limit.
-
-Instead of writing:
-
-```dart
-final bool useIntermediateLayout =
-    windowData.isMedium || windowData.isExpanded || windowData.isLarge;
-```
-
-You can write:
-
-```dart
-final bool useIntermediateLayout = windowData.isBetween(
-  ResponsiveWindowCategory.medium,
-  ResponsiveWindowCategory.large,
-);
-```
-
-For example, you might use a two-pane layout for `medium`, `expanded`, and
-`large` widths, a single pane for `compact`, and a third pane for
-`extraLarge`.
-
-```dart
-Widget build(BuildContext context) {
-  final ResponsiveWindowCategory category = context.windowCategory;
-
-  if (category.isBetween(
-    ResponsiveWindowCategory.medium,
-    ResponsiveWindowCategory.large,
-  )) {
-    return const TwoPaneLayout();
-  }
-
-  if (category == ResponsiveWindowCategory.compact) {
-    return const SinglePaneLayout();
-  }
-
-  return const ThreePaneLayout();
-}
-```
-
-`isBetween` includes both endpoints. If the two limits are equal, only that
-category matches. If the minimum category is larger than the maximum,
-`isBetween` returns `false`.
-
-When you already have `ResponsiveWindowData`, you can use its comparison
-helpers directly, as in the earlier examples.
-
-When you only need the category, call the same methods on
-`context.windowCategory` to keep the dependency selective.
-
-```dart
-final ResponsiveWindowCategory category = context.windowCategory;
-
-final bool showSidebar = category.isAtLeast(
-  ResponsiveWindowCategory.expanded,
-);
-
-final bool useCompactControls = category.isAtMost(
-  ResponsiveWindowCategory.medium,
-);
-```
-
-All three helpers use the same category order with default and custom
-breakpoints.
-
-For simple yes/no decisions, prefer `isAtLeast`, `isAtMost`, or `isBetween`.
-For choosing different values by category, use `ResponsiveWindowValue`.
-
 #### Build responsive widgets
 
 Use `ResponsiveWindowBuilder` when the widget tree should change based on the
 current responsive category.
 
+In a product catalog, you might use a list on narrow windows and a grid
+on wider ones. Each callback builds the layout for its range. The following
+widget can be used as the `body` of a `Scaffold`.
+
 ```dart
 ResponsiveWindowBuilder(
   compact: (context, windowData) {
-    return const CompactLayout();
+    return ListView.builder(
+      itemCount: 12,
+      itemBuilder: (context, index) => ListTile(
+        title: Text('Product ${index + 1}'),
+      ),
+    );
   },
   expanded: (context, windowData) {
-    return const ExpandedLayout();
+    return GridView.count(
+      crossAxisCount: 3,
+      children: List.generate(
+        12,
+        (index) => Card(
+          child: Center(child: Text('Product ${index + 1}')),
+        ),
+      ),
+    );
   },
 )
 ```
@@ -1066,66 +727,10 @@ the responsive change affects a larger widget tree, needs access to
 `ResponsiveWindowData` inside the builder, or is easier to read as separate
 layout branches.
 
-**Resolving and interpolating values inside a builder**
-
-Suppose you want to use the same grid layout for `compact` and `medium`
-widths, but change the number of columns at `600` logical pixels and
-increase the padding gradually.
-
-You can pass the data received by the builder directly to `resolveWith`
-and `interpolateWith`.
-
-```dart
-Widget build(BuildContext context) {
-  const columns = ResponsiveWindowValue<int>(
-    compact: 1,
-    medium: 2,
-  );
-
-  const padding = ResponsiveWindowValue<double>(
-    compact: 12,
-    medium: 16,
-    expanded: 24,
-  );
-
-  return ResponsiveWindowBuilder(
-    compact: (context, windowData) {
-      return Padding(
-        padding: EdgeInsets.all(padding.interpolateWith(windowData)),
-        child: ProductGrid(columns: columns.resolveWith(windowData)),
-      );
-    },
-    expanded: (context, windowData) {
-      return const ExpandedLayout();
-    },
-  );
-}
-```
-
-At width `660`, the `compact` builder receives the data for a `medium`
-window. The grid has two columns and `18` logical pixels of padding.
-
-At width `780`, the same builder still produces two columns, but the padding
-has increased to `22`. At `840`, the `expanded` builder takes over.
-
-**Local widget state**
-
-The non-animated `ResponsiveWindowBuilder` returns the selected builder's widget
-directly.
-
-Flutter may preserve local `State` when switching responsive categories if the
-previous and new widgets have compatible runtime types and keys at the same
-position in the widget tree.
-
-For example, if both builders return the same `StatefulWidget` type without
-different keys, Flutter can reuse the existing `State` even when the selected
-builder changes.
-
-If the layouts use incompatible widget types or keys, Flutter replaces the
-corresponding elements and their local state is not preserved.
-
-For predictable state ownership across substantially different layouts, manage
-important state outside the replaceable responsive subtree.
+At `720` logical pixels, for instance, the window is `medium` and the
+`compact` callback builds the list. At `840`, the `expanded` callback
+builds the grid. See [Using values inside a builder](#using-values-inside-a-builder)
+for an example that also adjusts spacing within a category.
 
 #### Build responsive widgets with animation
 
@@ -1134,16 +739,19 @@ should be animated.
 
 The default transition duration is 220 milliseconds.
 
+Here we use a text label for each layout so you can see which builder
+is active as the window changes size.
+
 ```dart
 ResponsiveWindowBuilder.animated(
   compact: (context, windowData) {
-    return const CompactLayout();
+    return const Center(child: Text('Compact layout'));
   },
   medium: (context, windowData) {
-    return const MediumLayout();
+    return const Center(child: Text('Medium layout'));
   },
   large: (context, windowData) {
-    return const LargeLayout();
+    return const Center(child: Text('Large layout'));
   },
 )
 ```
@@ -1158,154 +766,13 @@ remains `medium`.
 Changes to window dimensions can still rebuild the current layout without
 starting a new transition.
 
-`ResponsiveWindowBuilder.animated` uses Flutter's `AnimatedSwitcher` internally.
+For details about keys, state, and outgoing widgets, see
+[Animated transitions](#animated-transitions).
 
-The resolved category determines the key of the child passed to
-`AnimatedSwitcher`.
+## Custom Breakpoints
 
-Consider two consecutive changes in width using the configuration above.
-
-- From `medium` to `expanded`, both widths use the `medium` builder.
-  The key stays the same.
-- From `expanded` to `large`, the resolved category changes from `medium`
-  to `large`. The new key starts a transition.
-
-Two categories can use the same callback and still have different keys
-if each category explicitly defines its builder. Conversely, replacing the
-callback for the same resolved category updates the layout in place.
-
-The resolved category can also change at a fixed width. For example, if
-an `expanded` window currently falls back to `medium` and you supply an
-`expanded` builder, the key changes from `medium` to `expanded`.
-
-**Customize the animation**
-
-You can customize the transition duration, animation curves, and transition
-builder. This example uses a scale transition in place of the default fade.
-
-```dart
-ResponsiveWindowBuilder.animated(
-  duration: const Duration(milliseconds: 300),
-  switchInCurve: Curves.easeOutCubic,
-  switchOutCurve: Curves.easeInCubic,
-  transitionBuilder: (child, animation) {
-    return ScaleTransition(
-      scale: animation,
-      child: child,
-    );
-  },
-  compact: (context, windowData) {
-    return const CompactLayout();
-  },
-  expanded: (context, windowData) {
-    return const ExpandedLayout();
-  },
-)
-```
-
-Additional animation parameters are available:
-
-| Parameter | Description | Default |
-|---|---|---|
-| `duration` | Duration of the incoming transition | `220 ms` |
-| `reverseDuration` | Duration of the outgoing transition | `null` (uses `duration`) |
-| `switchInCurve` | Curve used for the incoming transition | `Curves.easeOutCubic` |
-| `switchOutCurve` | Curve used for the outgoing transition | `Curves.easeInCubic` |
-| `transitionBuilder` | Builds the transition for each child | `AnimatedSwitcher.defaultTransitionBuilder` |
-| `layoutBuilder` | Arranges the current and outgoing children | `AnimatedSwitcher.defaultLayoutBuilder` |
-
-You can configure a separate duration for the outgoing transition:
-
-```dart
-ResponsiveWindowBuilder.animated(
-  duration: const Duration(milliseconds: 300),
-  reverseDuration: const Duration(milliseconds: 180),
-  compact: (context, windowData) {
-    return const CompactLayout();
-  },
-  expanded: (context, windowData) {
-    return const ExpandedLayout();
-  },
-)
-```
-
-You can also customize how the current and outgoing widgets are positioned
-during the transition:
-
-```dart
-ResponsiveWindowBuilder.animated(
-  layoutBuilder: (currentChild, previousChildren) {
-    return Stack(
-      alignment: Alignment.topCenter,
-      children: [
-        ...previousChildren,
-        if (currentChild != null) currentChild,
-      ],
-    );
-  },
-  compact: (context, windowData) {
-    return const CompactLayout();
-  },
-  expanded: (context, windowData) {
-    return const ExpandedLayout();
-  },
-)
-```
-
-The `layoutBuilder` receives the current child and any outgoing children that
-are still participating in animations. In this example, the stack aligns
-them at the top center, which is useful when the layouts have different
-heights.
-
-**State during animated transitions**
-
-The animated builder uses distinct keys for different resolved categories.
-
-When the resolved category changes, Flutter creates a new keyed subtree for
-the incoming layout.
-
-The outgoing subtree may remain temporarily mounted while its animation
-finishes, but its local state is not transferred to the new subtree.
-
-When resizing between categories that resolve to the same fallback builder,
-the effective key remains unchanged. Compatible local state can therefore
-be preserved.
-
-If state must survive a transition between different resolved categories,
-keep it outside the replaceable layout subtree.
-
-Since both layouts can be mounted at the same time, avoid assigning the
-same `GlobalKey` to widgets in the incoming and outgoing layouts.
-
-**Pointer events during a transition**
-
-An outgoing control can still receive a tap while it fades out if the
-incoming layout leaves that area uncovered. If only the current layout
-should receive pointer events, you can supply the following function as
-the `layoutBuilder` of `ResponsiveWindowBuilder.animated`.
-
-```dart
-Widget currentOnly(Widget? current, List<Widget> previous) {
-  return Stack(
-    alignment: Alignment.center,
-    children: [
-      for (final child in previous)
-        IgnorePointer(key: child.key, child: child),
-      if (current != null)
-        IgnorePointer(key: current.key, ignoring: false, child: current),
-    ],
-  );
-}
-```
-
-Using a keyed wrapper for each child lets Flutter keep the same wrapper
-when the current layout starts fading out. `IgnorePointer` blocks pointer
-events on the outgoing layouts while they remain visible. Keyboard focus
-is independent of pointer handling.
-
-#### Custom breakpoints
-
-You can customize the width `breakpoints` when wrapping your app.
+To change the boundaries between categories, pass `breakpoints` when wrapping
+your app. This example uses the `HomePage` from [Getting Started](#getting-started).
 
 ```dart
 const ResponsiveWindow(
@@ -1315,7 +782,7 @@ const ResponsiveWindow(
     expanded: 1280,
     large: 1680,
   ),
-  child: App(),
+  child: MaterialApp(home: HomePage()),
 )
 ```
 
@@ -1381,6 +848,396 @@ interval of `260`. The result is `16 + (24 - 16) × (60 / 260) ≈ 17.85`.
 
 This is why a change in breakpoints can affect the interpolated padding
 even when the width and category stay the same.
+
+## Selective Responsive Dependencies
+
+`ResponsiveWindow` uses Flutter's `InheritedModel` internally to support
+selective dependencies.
+
+This allows widgets to depend only on the responsive information they actually
+need, instead of depending on the entire window data object.
+
+The provider inside `ResponsiveWindow` shares the window data with
+descendant widgets. It tracks which information each widget reads and
+uses that information to decide when to notify it.
+
+| Accessor | Dependency | Notified by the provider when |
+|---|---|---|
+| `context.windowData` | Complete window data | Window data changes |
+| `context.windowCategory` | Responsive category | Category changes |
+| `context.windowAspect` | Geometric aspect | Aspect changes |
+
+The same distinction applies when resolving values or building responsive
+layouts. The following table shows which dependency each operation adds.
+
+| Operation | Dependency on the nearest responsive scope |
+|---|---|
+| `resolve(context)` | Responsive category |
+| `resolveWith(windowData)` | None added by the method |
+| `resolveFor(category)` | None added by the method |
+| `interpolate(context)` | Width and breakpoints |
+| `interpolateWith(windowData)` | None added by the method |
+| `ResponsiveWindowBuilder` | Complete window data |
+| `ResponsiveWindowBuilder.animated` | Complete window data |
+
+For example, `columnCount.resolveFor(context.windowCategory)` reads the category
+through the getter. The getter establishes the selective dependency.
+Passing a category you already have to `resolveFor` requires no additional
+lookup.
+
+#### Combine responsive dependencies
+
+Suppose a product page should show a side panel only when the window is
+at least `expanded` and wider than it is tall.
+
+```dart
+final ResponsiveWindowCategory category = context.windowCategory;
+final ResponsiveWindowAspect aspect = context.windowAspect;
+
+final bool showSidePanel =
+    category.isAtLeast(ResponsiveWindowCategory.expanded) &&
+    aspect == ResponsiveWindowAspect.landscape;
+```
+
+In this case, the widget is notified when either the responsive category
+or the geometric aspect changes.
+
+If the same widget also accesses `context.windowData`, it establishes a
+dependency on the complete window data.
+
+Flutter accumulates these dependencies for each element. If an element
+reads `context.windowData` and later reads only `context.windowCategory`,
+the earlier complete dependency can remain active while the element stays
+attached to the same provider. To isolate a selective read, perform it in
+a separate child widget using that child's own context.
+
+**Important:** Selective dependencies control notifications from the
+`ResponsiveWindow` provider. They do not prevent widgets from rebuilding
+for other reasons, such as parent rebuilds, local `setState` calls, or changes
+to other inherited dependencies.
+
+#### Updates during interpolation
+
+`interpolate(context)` observes the width and breakpoints of the nearest
+`ResponsiveWindow`. A widget using it can be notified as the width changes
+within the same category. Changing the breakpoints can also change the
+result at a fixed width.
+
+For example, consider the spacing configuration with `compact: 12`,
+`medium: 16`, and `expanded: 24`. Resizing from `720 × 500` to `720 × 1000`
+changes the window aspect. A widget that only calls
+`interpolate(context)` keeps its padding of `20` and receives no
+notification for this change. If the same widget also reads
+`context.windowAspect`, that dependency triggers a notification.
+
+The scope compares the width and the breakpoint configuration. A change
+to either can notify the widget even when the result stays constant, for
+example beyond the last configured point.
+
+`interpolateWith(windowData)` does not establish an inherited dependency.
+Any dependency comes from how you obtained `windowData`.
+
+#### Access responsive data without a guaranteed scope
+
+When a `ResponsiveWindow` ancestor may not exist, use an optional accessor.
+
+```dart
+Widget build(BuildContext context) {
+  final ResponsiveWindowData? windowData = context.maybeWindowData;
+
+  if (windowData == null) {
+    return const Text('Window size unavailable');
+  }
+
+  return Text('Window width: ${windowData.width}');
+}
+```
+
+You can also read the category or aspect optionally:
+
+```dart
+final ResponsiveWindowCategory? category = context.maybeWindowCategory;
+
+final ResponsiveWindowAspect? aspect = context.maybeWindowAspect;
+```
+
+All optional accessors return `null` when no `ResponsiveWindow` ancestor exists.
+
+Required accessors throw a `FlutterError` when the scope is missing:
+
+```dart
+final ResponsiveWindowData windowData = context.windowData;
+
+final ResponsiveWindowCategory category = context.windowCategory;
+
+final ResponsiveWindowAspect aspect = context.windowAspect;
+```
+
+The same functionality is available through the static API:
+
+| BuildContext accessor | Static API |
+|---|---|
+| `context.windowData` | `ResponsiveWindow.of(context)` |
+| `context.maybeWindowData` | `ResponsiveWindow.maybeOf(context)` |
+| `context.windowCategory` | `ResponsiveWindow.categoryOf(context)` |
+| `context.maybeWindowCategory` | `ResponsiveWindow.maybeCategoryOf(context)` |
+| `context.windowAspect` | `ResponsiveWindow.aspectOf(context)` |
+| `context.maybeWindowAspect` | `ResponsiveWindow.maybeAspectOf(context)` |
+
+The static and extension APIs establish the same corresponding dependencies.
+
+Both APIs always use the nearest `ResponsiveWindow` ancestor.
+
+`resolve(context)` and `interpolate(context)` also require a responsive
+scope. If the scope is optional, you can check the corresponding nullable
+accessor first and pass the result to `resolveFor` or `interpolateWith`
+when it is available.
+
+#### Window data reference
+
+The following properties and helpers are available on the object returned
+by `context.windowData`.
+
+- `windowData.width`
+- `windowData.height`
+- `windowData.size`
+- `windowData.breakpoints`
+- `windowData.category`
+- `windowData.aspect`
+- `windowData.compactBreakpoint`
+- `windowData.mediumBreakpoint`
+- `windowData.expandedBreakpoint`
+- `windowData.largeBreakpoint`
+- `windowData.isCompact`
+- `windowData.isMedium`
+- `windowData.isExpanded`
+- `windowData.isLarge`
+- `windowData.isExtraLarge`
+- `windowData.isLandscape`
+- `windowData.isPortrait`
+- `windowData.isSquare`
+- `windowData.isAtLeast(category)`
+- `windowData.isAtMost(category)`
+- `windowData.isBetween(minimumCategory, maximumCategory)`
+
+## Advanced Usage
+
+#### Using values inside a builder
+
+Suppose you want to use the same grid layout for `compact` and `medium`
+widths, but change the number of columns at `600` logical pixels and
+increase the padding gradually.
+
+You can pass the data received by the builder directly to `resolveWith`
+and `interpolateWith`.
+
+```dart
+Widget build(BuildContext context) {
+  const columns = ResponsiveWindowValue<int>(
+    compact: 1,
+    medium: 2,
+  );
+
+  const padding = ResponsiveWindowValue<double>(
+    compact: 12,
+    medium: 16,
+    expanded: 24,
+  );
+
+  return ResponsiveWindowBuilder(
+    compact: (context, windowData) {
+      return GridView.count(
+        crossAxisCount: columns.resolveWith(windowData),
+        padding: EdgeInsets.all(padding.interpolateWith(windowData)),
+        children: List.generate(
+          12,
+          (index) => Card(
+            child: Center(child: Text('Product ${index + 1}')),
+          ),
+        ),
+      );
+    },
+    expanded: (context, windowData) {
+      return const Center(child: Text('Expanded catalog'));
+    },
+  );
+}
+```
+
+At width `660`, the `compact` builder receives the data for a `medium`
+window. The grid has two columns and `18` logical pixels of padding.
+
+At width `780`, the same builder still produces two columns, but the padding
+has increased to `22`. At `840`, the `expanded` builder takes over.
+
+#### Animated transitions
+
+Recall the animated example with builders for `compact`, `medium`, and
+`large`. Both `medium` and `expanded` windows display the medium layout.
+
+`ResponsiveWindowBuilder.animated` uses Flutter's `AnimatedSwitcher` internally.
+
+The resolved category determines the key of the child passed to
+`AnimatedSwitcher`.
+
+Consider two consecutive changes in width with these three builders.
+
+- From `medium` to `expanded`, both widths use the `medium` builder.
+  The key stays the same.
+- From `expanded` to `large`, the resolved category changes from `medium`
+  to `large`. The new key starts a transition.
+
+Two categories can use the same callback and still have different keys
+if each category explicitly defines its builder. Conversely, replacing the
+callback for the same resolved category updates the layout in place.
+
+The resolved category can also change at a fixed width. For example, if
+an `expanded` window currently falls back to `medium` and you supply an
+`expanded` builder, the key changes from `medium` to `expanded`.
+
+**Customize the animation**
+
+You can customize the transition duration, animation curves, and transition
+builder. This example uses a scale transition in place of the default fade.
+
+```dart
+ResponsiveWindowBuilder.animated(
+  duration: const Duration(milliseconds: 300),
+  switchInCurve: Curves.easeOutCubic,
+  switchOutCurve: Curves.easeInCubic,
+  transitionBuilder: (child, animation) {
+    return ScaleTransition(
+      scale: animation,
+      child: child,
+    );
+  },
+  compact: (context, windowData) {
+    return const Center(child: Text('Compact layout'));
+  },
+  expanded: (context, windowData) {
+    return const Center(child: Text('Expanded layout'));
+  },
+)
+```
+
+Additional animation parameters are available:
+
+| Parameter | Description | Default |
+|---|---|---|
+| `duration` | Duration of the incoming transition | `220 ms` |
+| `reverseDuration` | Duration of the outgoing transition | `null` (uses `duration`) |
+| `switchInCurve` | Curve used for the incoming transition | `Curves.easeOutCubic` |
+| `switchOutCurve` | Curve used for the outgoing transition | `Curves.easeInCubic` |
+| `transitionBuilder` | Builds the transition for each child | `AnimatedSwitcher.defaultTransitionBuilder` |
+| `layoutBuilder` | Arranges the current and outgoing children | `AnimatedSwitcher.defaultLayoutBuilder` |
+
+You can configure a separate duration for the outgoing transition:
+
+```dart
+ResponsiveWindowBuilder.animated(
+  duration: const Duration(milliseconds: 300),
+  reverseDuration: const Duration(milliseconds: 180),
+  compact: (context, windowData) {
+    return const Center(child: Text('Compact layout'));
+  },
+  expanded: (context, windowData) {
+    return const Center(child: Text('Expanded layout'));
+  },
+)
+```
+
+You can also customize how the current and outgoing widgets are positioned
+during the transition:
+
+```dart
+ResponsiveWindowBuilder.animated(
+  layoutBuilder: (currentChild, previousChildren) {
+    return Stack(
+      alignment: Alignment.topCenter,
+      children: [
+        ...previousChildren,
+        if (currentChild != null) currentChild,
+      ],
+    );
+  },
+  compact: (context, windowData) {
+    return const Center(child: Text('Compact layout'));
+  },
+  expanded: (context, windowData) {
+    return const Center(child: Text('Expanded layout'));
+  },
+)
+```
+
+The `layoutBuilder` receives the current child and any outgoing children that
+are still participating in animations. In this example, the stack aligns
+them at the top center, which is useful when the layouts have different
+heights.
+
+#### Local widget state
+
+The non-animated `ResponsiveWindowBuilder` returns the selected builder's widget
+directly.
+
+Flutter may preserve local `State` when switching responsive categories if the
+previous and new widgets have compatible runtime types and keys at the same
+position in the widget tree.
+
+For example, if both builders return the same `StatefulWidget` type without
+different keys, Flutter can reuse the existing `State` even when the selected
+builder changes.
+
+If the layouts use incompatible widget types or keys, Flutter replaces the
+corresponding elements and their local state is not preserved.
+
+For predictable state ownership across substantially different layouts, manage
+important state outside the replaceable responsive subtree.
+
+**State during animated transitions**
+
+The animated builder uses distinct keys for different resolved categories.
+
+When the resolved category changes, Flutter creates a new keyed subtree for
+the incoming layout.
+
+The outgoing subtree may remain temporarily mounted while its animation
+finishes, but its local state is not transferred to the new subtree.
+
+When resizing between categories that resolve to the same fallback builder,
+the effective key remains unchanged. Compatible local state can therefore
+be preserved.
+
+If state must survive a transition between different resolved categories,
+keep it outside the replaceable layout subtree.
+
+Since both layouts can be mounted at the same time, avoid assigning the
+same `GlobalKey` to widgets in the incoming and outgoing layouts.
+
+**Pointer events during a transition**
+
+An outgoing control can still receive a tap while it fades out if the
+incoming layout leaves that area uncovered. If only the current layout
+should receive pointer events, you can supply the following function as
+the `layoutBuilder` of `ResponsiveWindowBuilder.animated`.
+
+```dart
+Widget currentOnly(Widget? current, List<Widget> previous) {
+  return Stack(
+    alignment: Alignment.center,
+    children: [
+      for (final child in previous)
+        IgnorePointer(key: child.key, child: child),
+      if (current != null)
+        IgnorePointer(key: current.key, ignoring: false, child: current),
+    ],
+  );
+}
+```
+
+Using a keyed wrapper for each child lets Flutter keep the same wrapper
+when the current layout starts fading out. `IgnorePointer` blocks pointer
+events on the outgoing layouts while they remain visible. Keyboard focus
+is independent of pointer handling.
 
 ## Advanced Scope Usage
 
@@ -1592,7 +1449,7 @@ accessibility-related information.
 
 #### What is the difference between `windowData`, `windowCategory`, and `windowAspect`?
 
-They provide different levels of inherited dependency tracking.
+Choose the accessor based on what should update your widget.
 
 `context.windowData` depends on the complete responsive window data.
 
@@ -1652,27 +1509,7 @@ nearest responsive scope and be notified when that category changes.
 Use `resolveWith(windowData)` when you already have `ResponsiveWindowData`,
 for example inside a `ResponsiveWindowBuilder` callback.
 
-```dart
-final int columns = const ResponsiveWindowValue<int>(
-  compact: 1,
-  medium: 2,
-  expanded: 3,
-).resolveWith(windowData);
-```
-
 Use `resolveFor(category)` when you already have a `ResponsiveWindowCategory`.
-
-For example:
-
-```dart
-final ResponsiveWindowCategory category = context.windowCategory;
-
-final int columns = const ResponsiveWindowValue<int>(
-  compact: 1,
-  medium: 2,
-  expanded: 3,
-).resolveFor(category);
-```
 
 The method also works without a widget tree:
 

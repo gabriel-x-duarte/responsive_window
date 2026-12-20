@@ -215,18 +215,18 @@ class _BottomNavigationLayout extends StatelessWidget {
           onDestinationSelected: onDestinationSelected,
           destinations: const [
             NavigationDestination(
-              icon: Icon(Icons.dashboard_outlined),
-              selectedIcon: Icon(Icons.dashboard),
+              icon: _ExampleIcon(_IconType.data),
+              selectedIcon: _ExampleIcon(_IconType.data, selected: true),
               label: 'Data',
             ),
             NavigationDestination(
-              icon: Icon(Icons.view_quilt_outlined),
-              selectedIcon: Icon(Icons.view_quilt),
+              icon: _ExampleIcon(_IconType.builder),
+              selectedIcon: _ExampleIcon(_IconType.builder, selected: true),
               label: 'Builder',
             ),
             NavigationDestination(
-              icon: Icon(Icons.auto_awesome_motion_outlined),
-              selectedIcon: Icon(Icons.auto_awesome_motion),
+              icon: _ExampleIcon(_IconType.animated),
+              selectedIcon: _ExampleIcon(_IconType.animated, selected: true),
               label: 'Animated',
             ),
           ],
@@ -257,18 +257,18 @@ class _RailNavigationLayout extends StatelessWidget {
           labelType: NavigationRailLabelType.all,
           destinations: const [
             NavigationRailDestination(
-              icon: Icon(Icons.dashboard_outlined),
-              selectedIcon: Icon(Icons.dashboard),
+              icon: _ExampleIcon(_IconType.data),
+              selectedIcon: _ExampleIcon(_IconType.data, selected: true),
               label: Text('Data'),
             ),
             NavigationRailDestination(
-              icon: Icon(Icons.view_quilt_outlined),
-              selectedIcon: Icon(Icons.view_quilt),
+              icon: _ExampleIcon(_IconType.builder),
+              selectedIcon: _ExampleIcon(_IconType.builder, selected: true),
               label: Text('Builder'),
             ),
             NavigationRailDestination(
-              icon: Icon(Icons.auto_awesome_motion_outlined),
-              selectedIcon: Icon(Icons.auto_awesome_motion),
+              icon: _ExampleIcon(_IconType.animated),
+              selectedIcon: _ExampleIcon(_IconType.animated, selected: true),
               label: Text('Animated'),
             ),
           ],
@@ -431,4 +431,82 @@ String _windowAspectLabel(ResponsiveWindowAspect aspect) {
     ResponsiveWindowAspect.portrait => 'Portrait',
     ResponsiveWindowAspect.square => 'Square',
   };
+}
+
+// The example draws its own navigation icons so it can run without the
+// Material Icons font. Each destination already provides its accessible label.
+enum _IconType { data, builder, animated }
+
+class _ExampleIcon extends StatelessWidget {
+  const _ExampleIcon(this.type, {this.selected = false});
+
+  final _IconType type;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final IconThemeData theme = IconTheme.of(context);
+
+    return SizedBox.square(
+      dimension: theme.size ?? 24,
+      child: CustomPaint(
+        painter: _ExampleIconPainter(
+          type,
+          selected,
+          theme.color ?? Theme.of(context).colorScheme.onSurface,
+        ),
+      ),
+    );
+  }
+}
+
+class _ExampleIconPainter extends CustomPainter {
+  const _ExampleIconPainter(this.type, this.selected, this.color);
+
+  final _IconType type;
+  final bool selected;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.8
+      ..strokeJoin = StrokeJoin.round
+      ..style = selected ? PaintingStyle.fill : PaintingStyle.stroke;
+
+    // Draw on a 24-unit grid and scale it to the navigation theme's icon size.
+    canvas.save();
+    canvas.scale(size.width / 24, size.height / 24);
+
+    switch (type) {
+      case _IconType.data:
+        canvas.drawRect(const Rect.fromLTWH(3, 12, 4, 8), paint);
+        canvas.drawRect(const Rect.fromLTWH(10, 4, 4, 16), paint);
+        canvas.drawRect(const Rect.fromLTWH(17, 8, 4, 12), paint);
+      case _IconType.builder:
+        canvas.drawRect(const Rect.fromLTWH(3, 3, 7, 18), paint);
+        canvas.drawRect(const Rect.fromLTWH(13, 3, 8, 7), paint);
+        canvas.drawRect(const Rect.fromLTWH(13, 13, 8, 8), paint);
+      case _IconType.animated:
+        final play = Path()
+          ..moveTo(9, 4)
+          ..lineTo(22, 12)
+          ..lineTo(9, 20)
+          ..close();
+        canvas.drawPath(play, paint);
+        paint.strokeCap = StrokeCap.round;
+        canvas.drawLine(const Offset(3, 9), const Offset(5, 9), paint);
+        canvas.drawLine(const Offset(2, 15), const Offset(5, 15), paint);
+    }
+
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_ExampleIconPainter oldDelegate) {
+    return type != oldDelegate.type ||
+        selected != oldDelegate.selected ||
+        color != oldDelegate.color;
+  }
 }
