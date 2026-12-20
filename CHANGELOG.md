@@ -1,3 +1,17 @@
+## 3.1.0
+
+* FEAT: add `ResponsiveWindowBreakpoints.validated()` to validate runtime configuration in all build modes
+* FIX: render example navigation icons without the Material Icons font
+* DOCS: demonstrate category selection, fallback, and interpolation with a working product grid
+* DOCS: explain runtime breakpoint validation and handling invalid configuration
+* DOCS: show how to select a `WidgetBuilder` using only the current category
+* DOCS: clarify responsive dependencies, fallback keys, and interpolation in the API and implementation
+* TEST: cover invalid bounds, fractional breakpoints, and runtime reclassification
+* TEST: compare category-only layout selection with full-data builder updates
+* TEST: check focus and semantics isolation with a custom animated layout
+* TEST: verify that navigation preserves the selected page across the expanded breakpoint
+* CHORE: run the unified test suite on stable Flutter and in a Flutter 3.10.0 consumer project
+
 ## 3.0.0
 
 * BREAKING: move `of()` and `maybeOf()` from `ResponsiveWindowData` to `ResponsiveWindow`

@@ -732,6 +732,28 @@ At `720` logical pixels, for instance, the window is `medium` and the
 builds the grid. See [Using values inside a builder](#using-values-inside-a-builder)
 for an example that also adjusts spacing within a category.
 
+**Choosing a layout using only the category**
+
+If your layout needs only the category, you can select a `WidgetBuilder`
+with `ResponsiveWindowValue`. Only the selected callback runs.
+
+```dart
+Widget build(BuildContext context) {
+  final WidgetBuilder buildLayout = ResponsiveWindowValue<WidgetBuilder>(
+    compact: (context) => const Center(child: Text('List layout')),
+    expanded: (context) => const Center(child: Text('Grid layout')),
+  ).resolve(context);
+
+  return buildLayout(context);
+}
+```
+
+Resizing from `900` to `950` keeps the category at `expanded`, so this
+selection alone does not notify the widget. Going from `590` to `610`
+changes the category and triggers an update even though both widths
+select the list layout. Reading `context.windowData` inside the callback
+would also subscribe this widget to the complete data.
+
 #### Build responsive widgets with animation
 
 Use `ResponsiveWindowBuilder.animated` when switching between responsive layouts
@@ -789,9 +811,48 @@ const ResponsiveWindow(
 Breakpoints must be finite values greater than 0 and strictly increasing.
 Two adjacent breakpoints cannot have the same value.
 
-The constructor checks these conditions with assertions. If you load
-breakpoints from a server or a configuration file, validate them before
-constructing `ResponsiveWindowBreakpoints`, including in release builds.
+The `const` constructor checks these rules with assertions. For fixed
+breakpoints like those above, you can keep using that constructor.
+
+**Loading breakpoints at runtime**
+
+Suppose your app downloads a layout configuration. The server could send
+the same width for `compact` and `medium` by mistake. That would leave no
+widths in the `medium` range.
+
+Use `ResponsiveWindowBreakpoints.validated` to check runtime values in
+every build mode, including release. This factory is available from 3.1.0.
+
+```dart
+ResponsiveWindowBreakpoints loadBreakpoints({
+  required double compact,
+  required double medium,
+  required double expanded,
+  required double large,
+}) {
+  try {
+    return ResponsiveWindowBreakpoints.validated(
+      compact: compact,
+      medium: medium,
+      expanded: expanded,
+      large: large,
+    );
+  } on ArgumentError {
+    // This app uses the defaults when the downloaded bounds are invalid.
+    return ResponsiveWindowBreakpoints.material3;
+  }
+}
+```
+
+The factory throws an `ArgumentError` identifying the first invalid bound
+in category order. For example, if `compact` and `medium` are both `640`,
+the error identifies `medium`. The example chooses to use the defaults.
+Your app could also keep its last valid configuration.
+
+Validate the values when you load them and pass the resulting object to
+`ResponsiveWindow`. You can reuse it for subsequent builds.
+
+**How the boundaries apply**
 
 The values represent upper width boundaries. For example, with `compact: 640`,
 widths smaller than `640` are classified as `compact`.

@@ -1,6 +1,6 @@
 name: responsive_window
 description: A lightweight Flutter utility for responsive layouts with Material Design 3-inspired width breakpoints, selective updates, and numeric interpolation.
-version: 3.0.0
+version: 3.1.0
 homepage: https://github.com/gabriel-x-duarte/responsive_window
 repository: https://github.com/gabriel-x-duarte/responsive_window
 issue_tracker: https://github.com/gabriel-x-duarte/responsive_window/issues

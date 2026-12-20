@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:responsive_window/responsive_window.dart';
 
+/// Runs the example with a single app-level responsive scope.
 void main() {
   runApp(
     // ResponsiveWindow should wrap the root app widget.
@@ -11,7 +12,9 @@ void main() {
   );
 }
 
+/// Demonstrates responsive layouts with Material navigation.
 class App extends StatelessWidget {
+  /// Creates the example app.
   const App({super.key});
 
   @override
@@ -28,7 +31,9 @@ class App extends StatelessWidget {
   }
 }
 
+/// Keeps the selected page when navigation moves between the bottom and side.
 class HomePage extends StatefulWidget {
+  /// Creates the responsive home page.
   const HomePage({super.key});
 
   @override

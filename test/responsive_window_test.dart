@@ -1,6 +1,9 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:responsive_window/responsive_window.dart';
+
+import '../example/main.dart' as example;
 
 void main() {
   ResponsiveWindowData dataForWidth(
@@ -244,6 +247,122 @@ void main() {
             check(List.of(defaults)..[i] = invalid);
           }
         }
+      },
+    );
+  });
+
+  group('ResponsiveWindowBreakpoints.validated', () {
+    const names = ['compact', 'medium', 'expanded', 'large'];
+    const defaults = [600.0, 840.0, 1200.0, 1600.0];
+
+    ResponsiveWindowBreakpoints validate(List<double> bounds) {
+      return ResponsiveWindowBreakpoints.validated(
+        compact: bounds[0],
+        medium: bounds[1],
+        expanded: bounds[2],
+        large: bounds[3],
+      );
+    }
+
+    test('matches the const Material 3 preset by value', () {
+      const preset = ResponsiveWindowBreakpoints.material3;
+      final validated = validate(defaults);
+      expect(validated, preset);
+      expect(validated.hashCode, preset.hashCode);
+    });
+
+    for (int i = 0; i < names.length; i++) {
+      final index = i;
+      final name = names[index];
+      for (final invalid in <double>[
+        0,
+        -1,
+        double.nan,
+        double.infinity,
+        double.negativeInfinity,
+        if (index > 0) defaults[index - 1],
+        if (index > 0) defaults[index - 1] - 0.5,
+      ]) {
+        test('rejects $name = $invalid and identifies the bound', () {
+          final bounds = List<double>.of(defaults)..[index] = invalid;
+          expect(
+            () => validate(bounds),
+            throwsA(
+              isA<ArgumentError>().having((e) => e.name, 'name', name).having(
+                    (e) => e.invalidValue,
+                    'invalidValue',
+                    invalid.isNaN
+                        ? predicate<double>((value) => value.isNaN)
+                        : equals(invalid),
+                  ),
+            ),
+          );
+        });
+      }
+    }
+
+    test('reports the first invalid bound when several are invalid', () {
+      expect(
+        () => validate([640, 640, double.nan, -1]),
+        throwsA(isA<ArgumentError>().having((e) => e.name, 'name', 'medium')),
+      );
+    });
+
+    test('keeps fractional boundaries and interpolation points', () {
+      final bounds = validate([640.5, 900.5, 1280.5, 1680.5]);
+      expect(bounds.categoryForWidth(640.49), ResponsiveWindowCategory.compact);
+      expect(bounds.categoryForWidth(640.5), ResponsiveWindowCategory.medium);
+      expect(bounds.categoryForWidth(900.5), ResponsiveWindowCategory.expanded);
+      expect(bounds.categoryForWidth(1280.5), ResponsiveWindowCategory.large);
+      expect(
+        bounds.categoryForWidth(1680.5),
+        ResponsiveWindowCategory.extraLarge,
+      );
+
+      const padding = ResponsiveWindowValue<int>(
+        compact: 12,
+        medium: 16,
+        expanded: 24,
+      );
+      final data = ResponsiveWindowData(
+        width: 770.5,
+        height: 600,
+        breakpoints: bounds,
+      );
+      expect(padding.interpolateWith(data), 20.0);
+    });
+
+    testWidgets(
+      'a rejected update leaves the previous breakpoint configuration active',
+      (tester) async {
+        final key = GlobalKey<_WindowHarnessState>();
+        final counter = _DependencyCounter();
+        await _pumpHarness(
+          tester,
+          key: key,
+          width: 620,
+          height: 400,
+          child: _DependencyProbe(
+            counter: counter,
+            read: (context) => context.windowCategory,
+          ),
+        );
+        expect(counter.value, ResponsiveWindowCategory.medium);
+
+        void apply(List<double> bounds) {
+          key.currentState!.update(breakpoints: validate(bounds));
+        }
+
+        apply([640, 900, 1280, 1680]);
+        await tester.pump();
+        expect(counter.value, ResponsiveWindowCategory.compact);
+        expect(counter.changes, 2);
+
+        // Validation throws before the app can replace the active bounds.
+        expect(() => apply([640, 640, 1280, 1680]), throwsArgumentError);
+        await tester.pump();
+        expect(counter.value, ResponsiveWindowCategory.compact);
+        expect(counter.changes, 2);
       },
     );
   });
@@ -1623,6 +1742,76 @@ void main() {
   });
 
   group('ResponsiveWindowValue', () {
+    testWidgets(
+      'compares category selection with full-data builds',
+      (tester) async {
+        int fullBuilds = 0;
+        int listBuilds = 0;
+        int gridBuilds = 0;
+
+        Widget fullLayout(BuildContext context, ResponsiveWindowData data) {
+          fullBuilds++;
+          return Text('Width ${data.width}');
+        }
+
+        final layouts = ResponsiveWindowValue<WidgetBuilder>(
+          compact: (context) {
+            listBuilds++;
+            return const Text('List');
+          },
+          expanded: (context) {
+            gridBuilds++;
+            return const Text('Grid');
+          },
+        );
+
+        // Reuse the subtree so the parent does not force either builder to run.
+        final child = Column(
+          children: [
+            ResponsiveWindowBuilder(compact: fullLayout, expanded: fullLayout),
+            Builder(
+              builder: (context) {
+                final buildLayout = layouts.resolve(context);
+                return buildLayout(context);
+              },
+            ),
+          ],
+        );
+
+        Future<void> resize(double width, {double height = 300}) {
+          return tester.pumpWidget(
+            constrainedResponsiveWindow(
+              width: width,
+              height: height,
+              breakpoints: const ResponsiveWindowBreakpoints(
+                compact: 300,
+                medium: 500,
+                expanded: 600,
+                large: 700,
+              ),
+              child: child,
+            ),
+          );
+        }
+
+        await resize(250);
+        expect([fullBuilds, listBuilds, gridBuilds], [1, 1, 0]);
+        await resize(275);
+        await resize(275, height: 350);
+        expect([fullBuilds, listBuilds, gridBuilds], [3, 1, 0]);
+
+        // Medium still uses compact, but the category changed.
+        await resize(300);
+        expect([fullBuilds, listBuilds, gridBuilds], [4, 2, 0]);
+        expect(find.text('List'), findsOneWidget);
+        await resize(500);
+        await resize(550);
+        expect([fullBuilds, listBuilds, gridBuilds], [6, 2, 1]);
+        expect(find.text('Grid'), findsOneWidget);
+        expect(find.text('Width ${550.0}'), findsOneWidget);
+      },
+    );
+
     test(
       'resolves exact configured values for each category',
       () {
@@ -3479,6 +3668,112 @@ void main() {
     }
 
     testWidgets(
+      'a custom layout excludes outgoing content from focus and semantics',
+      (tester) async {
+        final key = GlobalKey<_WindowHarnessState>();
+        const panelsKey = ValueKey<String>('panels');
+        final oldFocus = FocusNode();
+        final newFocus = FocusNode();
+        addTearDown(oldFocus.dispose);
+        addTearDown(newFocus.dispose);
+
+        Widget panel(String label, FocusNode node) {
+          return Focus(
+            focusNode: node,
+            child: Semantics(
+              container: true,
+              label: label,
+              child: const SizedBox.square(dimension: 40),
+            ),
+          );
+        }
+
+        // Keep each wrapper keyed while the current child becomes outgoing.
+        Widget wrap(Widget child, {required bool outgoing}) {
+          return ExcludeFocus(
+            key: child.key,
+            excluding: outgoing,
+            child: ExcludeSemantics(
+              excluding: outgoing,
+              child: IgnorePointer(ignoring: outgoing, child: child),
+            ),
+          );
+        }
+
+        final layout = ResponsiveWindowBuilder.animated(
+          duration: const Duration(milliseconds: 400),
+          compact: (context, data) => panel('Old panel', oldFocus),
+          medium: (context, data) => panel('New panel', newFocus),
+          layoutBuilder: (current, previous) => Stack(
+            children: [
+              for (final child in previous) wrap(child, outgoing: true),
+              if (current != null) wrap(current, outgoing: false),
+            ],
+          ),
+        );
+
+        // Inspect the accessible subtree while both panels are still mounted.
+        List<String> panelLabels() {
+          final panels = tester.renderObject(find.byKey(panelsKey));
+          final root = panels.debugSemantics;
+          expect(root, isNotNull, reason: 'Missing panel semantics root.');
+          final labels = <String>[];
+
+          bool collect(SemanticsNode node) {
+            if (node.label.isNotEmpty) {
+              labels.add(node.label);
+            }
+            node.visitChildren(collect);
+            return true;
+          }
+
+          collect(root!);
+          return labels;
+        }
+
+        final outgoingPanel = find.byWidgetPredicate(
+          (widget) => widget is Focus && widget.focusNode == oldFocus,
+        );
+        await _pumpHarness(
+          tester,
+          key: key,
+          width: 500,
+          height: 400,
+          child: FocusScope(
+            child: Semantics(
+              key: panelsKey,
+              container: true,
+              explicitChildNodes: true,
+              child: layout,
+            ),
+          ),
+        );
+        oldFocus.requestFocus();
+        await tester.pumpAndSettle();
+        expect(oldFocus.hasPrimaryFocus, isTrue);
+        expect(panelLabels(), ['Old panel']);
+
+        key.currentState!.update(width: 650);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(outgoingPanel, findsOneWidget);
+        expect(oldFocus.canRequestFocus, isFalse);
+        expect(panelLabels(), ['New panel']);
+
+        newFocus.requestFocus();
+        await tester.pump();
+        expect(newFocus.hasPrimaryFocus, isTrue);
+        expect(outgoingPanel, findsOneWidget);
+
+        await tester.pumpAndSettle();
+        expect(outgoingPanel, findsNothing);
+        expect(newFocus.hasPrimaryFocus, isTrue);
+        expect(panelLabels(), ['New panel']);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
       'removing an animating layout leaves no active ticker or exception',
       (tester) async {
         final key = GlobalKey<_WindowHarnessState>();
@@ -3503,6 +3798,59 @@ void main() {
         await tester.pump();
         expect(find.byType(AnimatedSwitcher), findsNothing);
         expect(tester.hasRunningAnimations, isFalse);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+
+  group('Example navigation', () {
+    testWidgets(
+      'the selected page survives a round trip across 840',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(820, 900);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          const ResponsiveWindow(child: example.App()),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(NavigationDestination).at(1));
+        await tester.pumpAndSettle();
+
+        int barIndex() {
+          final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
+          return bar.selectedIndex;
+        }
+
+        int? railIndex() {
+          return tester
+              .widget<NavigationRail>(find.byType(NavigationRail))
+              .selectedIndex;
+        }
+
+        expect(barIndex(), 1);
+        expect(find.text('ResponsiveWindowBuilder'), findsOneWidget);
+
+        tester.view.physicalSize = const Size(840, 900);
+        await tester.pumpAndSettle();
+        expect(find.byType(NavigationBar), findsNothing);
+        expect(railIndex(), 1);
+        expect(find.text('ResponsiveWindowBuilder'), findsOneWidget);
+
+        await tester.tap(find.text('Animated'));
+        await tester.pumpAndSettle();
+        expect(railIndex(), 2);
+        expect(find.text('ResponsiveWindowBuilder.animated'), findsOneWidget);
+
+        tester.view.physicalSize = const Size(839, 900);
+        await tester.pumpAndSettle();
+        expect(find.byType(NavigationRail), findsNothing);
+        expect(barIndex(), 2);
+        expect(find.text('ResponsiveWindowBuilder.animated'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

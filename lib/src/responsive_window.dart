@@ -93,8 +93,9 @@ final class ResponsiveWindowBreakpoints {
   /// Creates width breakpoints for responsive category classification.
   ///
   /// The upper bounds must be finite, positive, and strictly increasing.
-  /// These conditions are checked by assertions. Validate values from
-  /// external configuration before constructing the breakpoints.
+  /// This constructor checks these conditions with assertions. Use
+  /// [ResponsiveWindowBreakpoints.validated] for runtime configuration
+  /// that must also be checked in release builds.
   const ResponsiveWindowBreakpoints({
     required this.compact,
     required this.medium,
@@ -112,6 +113,42 @@ final class ResponsiveWindowBreakpoints {
           compact < medium && medium < expanded && expanded < large,
           'Breakpoints must be ordered from smallest to largest.',
         );
+
+  /// Creates breakpoints and checks all four bounds in every build mode.
+  ///
+  /// Use this factory for values loaded from a file or a remote service.
+  /// Throws an [ArgumentError] if a bound is not finite, is not positive,
+  /// or is less than or equal to the preceding bound.
+  factory ResponsiveWindowBreakpoints.validated({
+    required double compact,
+    required double medium,
+    required double expanded,
+    required double large,
+  }) {
+    // Check each bound before calling the const constructor so callers
+    // receive the same ArgumentError with assertions enabled or disabled.
+    void checkBound(String name, double value, double lowerBound) {
+      if (!value.isFinite || value <= lowerBound) {
+        throw ArgumentError.value(
+          value,
+          name,
+          'Must be finite and greater than $lowerBound.',
+        );
+      }
+    }
+
+    checkBound('compact', compact, 0);
+    checkBound('medium', medium, compact);
+    checkBound('expanded', expanded, medium);
+    checkBound('large', large, expanded);
+
+    return ResponsiveWindowBreakpoints(
+      compact: compact,
+      medium: medium,
+      expanded: expanded,
+      large: large,
+    );
+  }
 
   /// Material Design 3-inspired default width breakpoints.
   static const ResponsiveWindowBreakpoints material3 =

@@ -1,0 +1,75 @@
+name: Responsive Window
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: responsive-window-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stable:
+    name: Flutter stable
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter --version
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test --reporter expanded
+      - name: Check the package without publishing
+        run: flutter pub publish --dry-run
+      - run: dart doc
+
+  minimum-consumer:
+    name: Flutter 3.10.0 consumer
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.10.0'
+      - run: flutter --version
+      - name: Run the same suite from an independent consumer
+        shell: bash
+        run: |
+          set -euo pipefail
+          consumer="$(mktemp -d)"
+          mkdir -p "$consumer/test" "$consumer/example"
+          cp test/responsive_window_test.dart "$consumer/test/"
+          # The navigation test imports the example using its relative path.
+          cp example/main.dart "$consumer/example/"
+          cd "$consumer"
+          cat > pubspec.yaml <<YAML
+          name: minimum_consumer
+          publish_to: none
+          environment:
+            sdk: ">=3.0.0 <4.0.0"
+          dependencies:
+            flutter:
+              sdk: flutter
+            responsive_window:
+              path: "$GITHUB_WORKSPACE"
+          dev_dependencies:
+            flutter_test:
+              sdk: flutter
+          YAML
+          flutter pub get
+          flutter test --reporter expanded
